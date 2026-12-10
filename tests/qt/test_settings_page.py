@@ -19,6 +19,15 @@ def test_default_settings_copy_is_plain_language(qtbot):
         assert term not in copy
 
 
+def test_force_exit_warning_is_plain_and_explicit(qtbot):
+    """强制退出警告文案通俗清晰并明确提醒未保存内容丢失风险"""
+    page = SettingsPage(MagicMock())
+    qtbot.addWidget(page)
+    copy = page.visible_copy()
+    assert "允许强制退出已授权应用" in copy
+    assert "可能导致未保存内容丢失" in copy
+
+
 def test_advanced_section_is_collapsed_by_default(qtbot):
     """高级设置区域默认处于折叠隐藏状态。"""
     page = SettingsPage(MagicMock())

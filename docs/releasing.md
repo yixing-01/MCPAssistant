@@ -33,8 +33,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Release -IsccPath "D:\Prog
 7. 自动将版权许可（`LICENSE`、`NO-SALE-ADDENDUM.md`、`NOTICE.md`、`THIRD_PARTY_NOTICES.md`、`QT_LGPL_COMPLIANCE.md`、`PRIVACY.md`、`licenses/` 目录）复制到打包产物中；
 8. 验证核心动态链接库（单一 `python313.dll`）与架构一致性；
 9. 启动真实打包产物子进程执行 MCP 协议 stdio 烟测与 Qt 界面烟测；
-10. 打包生成绿色版压缩包：`dist\MCP助手-v1.0.0-win-x64-portable.zip`（内含唯一顶层目录 `MCPAssistant\`）；
-11. 调用 Inno Setup 编译生成安装程序：`dist\MCP助手-v1.0.0-win-x64-setup.exe`（支持“仅当前用户”与“所有用户”双模式安装，内建安装目录写权限预探测阻断；卸载默认保留连接码和个人数据；仅允许非提权的当前用户模式在两次确认后彻底清除；所有用户/管理员模式卸载自动跳过清理以保护其他 Windows 账号数据；静默卸载一律安全保留数据；内建 Windows 重解析点/符号链接防穿透保护）；
+10. 打包生成绿色版压缩包：`dist\MCP助手-v1.1.0-win-x64-portable.zip`（内含唯一顶层目录 `MCPAssistant\`）；
+11. 调用 Inno Setup 编译生成安装程序：`dist\MCP助手-v1.1.0-win-x64-setup.exe`（支持“仅当前用户”与“所有用户”双模式安装，内建安装目录写权限预探测阻断；卸载默认保留连接码和个人数据；仅允许非提权的当前用户模式在两次确认后彻底清除；所有用户/管理员模式卸载自动跳过清理以保护其他 Windows 账号数据；静默卸载一律安全保留数据；内建 Windows 重解析点/符号链接防穿透保护）；
 12. 自动计算并输出 `dist\SHA256SUMS.txt` 校验和文件。
 
 ---
@@ -46,8 +46,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Release -IsccPath "D:\Prog
 | 产物文件 | 说明 | 结构与要求 |
 | :--- | :--- | :--- |
 | `dist\MCPAssistant\MCPAssistant.exe` | 绿色主程序 | 独立 onedir 结构，自带 Python 运行时与所有依赖，解压即用 |
-| `dist\MCP助手-v1.0.0-win-x64-portable.zip` | 绿色版压缩包 | 仅含单层顶层目录 `MCPAssistant\`，解压后双击 `MCPAssistant.exe` 即可运行 |
-| `dist\MCP助手-v1.0.0-win-x64-setup.exe` | 一键安装包 | Inno Setup 编译，内置许可证同意页面、程序安装及开始菜单/桌面快捷方式 |
+| `dist\MCP助手-v1.1.0-win-x64-portable.zip` | 绿色版压缩包 | 仅含单层顶层目录 `MCPAssistant\`，解压后双击 `MCPAssistant.exe` 即可运行 |
+| `dist\MCP助手-v1.1.0-win-x64-setup.exe` | 一键安装包 | Inno Setup 编译，内置许可证同意页面、程序安装及开始菜单/桌面快捷方式 |
 | `dist\SHA256SUMS.txt` | 完整性校验文件 | 包含上述 ZIP、Setup 及主 EXE 的标准 SHA-256 哈希值 |
 
 ---

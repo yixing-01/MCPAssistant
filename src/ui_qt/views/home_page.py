@@ -132,13 +132,19 @@ class AppShortcutCard(QFrame):
         card_layout.addLayout(text_box, 1)
 
     def set_icon_pixmap(self, pixmap: QPixmap) -> None:
-        """设置图标 Pixmap，保持平滑缩放与宽高比。"""
+        """按物理分辨率设置高 DPI 图标 Pixmap，避免在高缩放屏上被二次缩小或模糊。"""
         if pixmap and not pixmap.isNull():
+            dpr = float(pixmap.devicePixelRatio()) if pixmap.devicePixelRatio() > 0 else 1.0
+            phys = max(16, int(round(32 * dpr)))
+            if pixmap.width() == phys and pixmap.height() == phys:
+                self.icon_label.setPixmap(pixmap)
+                return
             scaled = pixmap.scaled(
-                32, 32,
+                phys, phys,
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
+            scaled.setDevicePixelRatio(dpr)
             self.icon_label.setPixmap(scaled)
 
     def _on_icon_loaded(self, pixmap: QPixmap) -> None:
@@ -193,11 +199,11 @@ class HomePage(QWidget):
 
         # 右侧本机指示胶囊
         self.avatar_badge = QLabel("本机")
-        self.avatar_badge.setFixedSize(48, 28)
+        self.avatar_badge.setFixedSize(52, 28)
         self.avatar_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.avatar_badge.setStyleSheet(
             "border-radius: 14px; background-color: #E9ECFF; color: #4155D8; "
-            "font-size: 11px; font-weight: 700;"
+            "font-size: 12px; font-weight: 700;"
         )
 
         top_layout.addLayout(welcome_box, 1)
@@ -225,7 +231,7 @@ class HomePage(QWidget):
         self.status_dot.setFixedSize(10, 10)
         self.status_dot.setStyleSheet("border-radius: 5px; background-color: #2DB174;")
         self.status_badge = QLabel("连接正常")
-        self.status_badge.setStyleSheet("color: #16845B; font-size: 12px; font-weight: 700;")
+        self.status_badge.setStyleSheet("color: #16845B; font-size: 13px; font-weight: 700;")
         status_line_layout.addWidget(self.status_dot)
         status_line_layout.addWidget(self.status_badge)
         status_line_layout.addStretch(1)
@@ -304,14 +310,14 @@ class HomePage(QWidget):
             "添加应用 →",
             self.open_apps_requested,
         )
-        tip2 = self._create_tip_card(
+        self.conn_tip_card = self._create_tip_card(
             "后台连接稳定",
             "MCP助手正在安全守护你的应用",
             "一切正常",
             None,
         )
         bottom_strip.addWidget(tip1, 1)
-        bottom_strip.addWidget(tip2, 1)
+        bottom_strip.addWidget(self.conn_tip_card, 1)
         layout.addLayout(bottom_strip)
 
         layout.addStretch(1)
@@ -402,7 +408,7 @@ class HomePage(QWidget):
         text_box = QVBoxLayout()
         text_box.setSpacing(4)
         title_lbl = QLabel("还没有允许小智打开和关闭的应用")
-        title_lbl.setStyleSheet("font-size: 13px; font-weight: 700; color: #20293A;")
+        title_lbl.setStyleSheet("font-size: 14px; font-weight: 700; color: #20293A;")
         desc_lbl = QLabel("添加并允许应用后，就可以通过小智帮你打开和关闭。")
         desc_lbl.setObjectName("subText")
         text_box.addWidget(title_lbl)
@@ -424,7 +430,7 @@ class HomePage(QWidget):
         if 5 <= hour < 11:
             return "早上好，欢迎回来"
         elif 11 <= hour < 14:
-            return "上午好，欢迎回来"
+            return "中午好，欢迎回来"
         elif 14 <= hour < 18:
             return "下午好，欢迎回来"
         else:
@@ -444,17 +450,21 @@ class HomePage(QWidget):
         text_box = QVBoxLayout()
         text_box.setSpacing(2)
         title_lbl = QLabel(title)
-        title_lbl.setStyleSheet("font-size: 12px; font-weight: 700; color: #20293A;")
+        title_lbl.setStyleSheet("font-size: 14px; font-weight: 700; color: #20293A;")
         desc_lbl = QLabel(desc)
         desc_lbl.setObjectName("subText")
         text_box.addWidget(title_lbl)
         text_box.addWidget(desc_lbl)
 
         action_lbl = QLabel(action_text)
-        action_lbl.setStyleSheet("color: #4054D9; font-size: 11px; font-weight: 700;")
+        action_lbl.setStyleSheet("color: #4054D9; font-size: 13px; font-weight: 500;")
 
         layout.addLayout(text_box, 1)
         layout.addWidget(action_lbl)
+
+        card._title_label = title_lbl  # type: ignore[attr-defined]
+        card._desc_label = desc_lbl  # type: ignore[attr-defined]
+        card._action_label = action_lbl  # type: ignore[attr-defined]
 
         if signal is not None:
             card.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -469,16 +479,17 @@ class HomePage(QWidget):
             ProductStatusKind.READY: ("连接正常", "#2DB174", "#16845B"),
             ProductStatusKind.CONNECTING: ("正在准备", "#5367E8", "#4054D9"),
             ProductStatusKind.RECOVERING: ("正在恢复", "#E5A024", "#A8650A"),
+            ProductStatusKind.STOPPED: ("已暂停", "#8A929F", "#4B5565"),
             ProductStatusKind.ACTION_REQUIRED: ("需要处理", "#D9383A", "#B34F4F"),
-            ProductStatusKind.SETUP_REQUIRED: ("尚未连接", "#8A929F", "#667085"),
+            ProductStatusKind.SETUP_REQUIRED: ("尚未连接", "#8A929F", "#4B5565"),
         }
         badge_text, dot_color, text_color = badges.get(
-            status.kind, ("正在确认", "#8A929F", "#667085")
+            status.kind, ("正在确认", "#8A929F", "#4B5565")
         )
 
         self.status_dot.setStyleSheet(f"border-radius: 5px; background-color: {dot_color};")
         self.status_badge.setText(badge_text)
-        self.status_badge.setStyleSheet(f"color: {text_color}; font-size: 12px; font-weight: 700;")
+        self.status_badge.setStyleSheet(f"color: {text_color}; font-size: 13px; font-weight: 700;")
         self.status_title.setText(status.title)
         self.status_detail.setText(status.detail)
         self.primary_button.setText(status.primary_action or "管理我的应用")
@@ -489,7 +500,28 @@ class HomePage(QWidget):
             else ""
         )
 
-        # 根据五种状态控制按钮显隐
+        # 同步更新底部右侧连接状态卡片，避免断连或暂停时仍误报“后台连接稳定 / 一切正常”
+        tip_states = {
+            ProductStatusKind.READY: ("后台连接稳定", "MCP助手正在安全守护你的应用", "一切正常", "#16845B"),
+            ProductStatusKind.CONNECTING: ("正在建立连接", "正在后台准备安全连接", "连接中", "#4054D9"),
+            ProductStatusKind.RECOVERING: ("正在自动重连", "网络恢复后会自动重新连接", "重连中", "#A8650A"),
+            ProductStatusKind.STOPPED: ("后台连接已暂停", "可随时点击上方按钮恢复连接", "已暂停", "#4B5565"),
+            ProductStatusKind.ACTION_REQUIRED: ("连接需要检查", "请检查网络或更换连接码", "需处理", "#B34F4F"),
+            ProductStatusKind.SETUP_REQUIRED: ("尚未完成配置", "完成首次设置后即可使用", "未配置", "#4B5565"),
+        }
+        if hasattr(self, "conn_tip_card"):
+            t_title, t_desc, t_action, t_color = tip_states.get(
+                status.kind,
+                ("后台连接状态", "正在同步当前服务状态", "同步中", "#4054D9"),
+            )
+            self.conn_tip_card._title_label.setText(t_title)  # type: ignore[attr-defined]
+            self.conn_tip_card._desc_label.setText(t_desc)  # type: ignore[attr-defined]
+            self.conn_tip_card._action_label.setText(t_action)  # type: ignore[attr-defined]
+            self.conn_tip_card._action_label.setStyleSheet(  # type: ignore[attr-defined]
+                f"color: {t_color}; font-size: 13px; font-weight: 500;"
+            )
+
+        # 根据产品状态控制按钮显隐
         if status.kind == ProductStatusKind.RECOVERING:
             self.change_code_button.setVisible(True)
             self.help_button.setVisible(False)
@@ -499,6 +531,9 @@ class HomePage(QWidget):
         elif status.kind == ProductStatusKind.SETUP_REQUIRED:
             self.change_code_button.setVisible(False)
             self.help_button.setVisible(False)
+        elif status.kind == ProductStatusKind.STOPPED:
+            self.change_code_button.setVisible(False)
+            self.help_button.setVisible(True)
         elif status.kind == ProductStatusKind.READY:
             self.change_code_button.setVisible(False)
             self.help_button.setVisible(True)
@@ -511,6 +546,7 @@ class HomePage(QWidget):
         actions = {
             ProductStatusKind.READY: self.open_apps_requested,
             ProductStatusKind.RECOVERING: self.retry_requested,
+            ProductStatusKind.STOPPED: self.retry_requested,
             ProductStatusKind.ACTION_REQUIRED: self.troubleshooting_requested,
             ProductStatusKind.SETUP_REQUIRED: self.setup_requested,
         }

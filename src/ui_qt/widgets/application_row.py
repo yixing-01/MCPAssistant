@@ -83,9 +83,11 @@ class ApplicationRow(QFrame):
 
     @staticmethod
     def _format_detail_text(item: AppListItem) -> str:
-        """根据条目属性格式化描述信息文本。"""
+        """根据条目属性与授权分组格式化描述信息文本。"""
         if item.repair_message:
             return item.repair_message
+        if item.bucket is AppBucket.NOT_ALLOWED:
+            return "开启右侧开关后，即可通过小智打开和关闭"
         if item.voice_example:
             ex = item.voice_example.strip()
             return ex if ex.startswith(("可说", "可以说", "例如")) else f"可说：{ex}"
@@ -158,13 +160,19 @@ class ApplicationRow(QFrame):
         provider.load_icon_async(icon_ref, launch_type, size, _cb, dpr=dpr)
 
     def set_icon_pixmap(self, pixmap: QPixmap) -> None:
-        """设置图标 Pixmap，保持平滑缩放与宽高比。"""
+        """按物理分辨率设置高 DPI 图标 Pixmap，避免在高缩放屏上被二次缩小或模糊。"""
         if pixmap and not pixmap.isNull():
+            dpr = float(pixmap.devicePixelRatio()) if pixmap.devicePixelRatio() > 0 else 1.0
+            phys = max(16, int(round(36 * dpr)))
+            if pixmap.width() == phys and pixmap.height() == phys:
+                self.icon_label.setPixmap(pixmap)
+                return
             scaled = pixmap.scaled(
-                36, 36,
+                phys, phys,
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
+            scaled.setDevicePixelRatio(dpr)
             self.icon_label.setPixmap(scaled)
 
     def _on_icon_loaded(self, pixmap: QPixmap) -> None:

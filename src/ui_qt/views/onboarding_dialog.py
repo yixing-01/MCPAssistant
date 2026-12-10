@@ -67,9 +67,9 @@ class OnboardingDialog(QDialog):
         side_layout.addWidget(big_mark)
 
         side_title = QLabel("很高兴见到你")
-        side_title.setStyleSheet("font-size: 22px; font-weight: 700; color: #FFFFFF; background: transparent; border: none;")
+        side_title.setStyleSheet("font-size: 23px; font-weight: 700; color: #FFFFFF; background: transparent; border: none;")
         side_desc = QLabel("完成一次简单连接后，就可以通过小智帮你打开和关闭电脑上的应用。")
-        side_desc.setStyleSheet("font-size: 12px; color: #EDF0FF; line-height: 1.6; background: transparent; border: none;")
+        side_desc.setStyleSheet("font-size: 13px; color: #F2F4FF; line-height: 1.6; background: transparent; border: none;")
         side_desc.setWordWrap(True)
         side_layout.addWidget(side_title)
         side_layout.addWidget(side_desc)
@@ -87,9 +87,9 @@ class OnboardingDialog(QDialog):
         trust_layout.setContentsMargins(14, 12, 14, 12)
         trust_layout.setSpacing(4)
         trust_title = QLabel("连接信息会被安全保存")
-        trust_title.setStyleSheet("font-size: 11px; font-weight: 700; color: #FFFFFF; background: transparent; border: none;")
+        trust_title.setStyleSheet("font-size: 12px; font-weight: 700; color: #FFFFFF; background: transparent; border: none;")
         trust_desc = QLabel("只保存在这台电脑上。我们不会在界面、日志或帮助信息中显示完整内容。")
-        trust_desc.setStyleSheet("font-size: 10px; color: #F0F2FF; line-height: 1.5; background: transparent; border: none;")
+        trust_desc.setStyleSheet("font-size: 12px; color: #F4F6FF; line-height: 1.5; background: transparent; border: none;")
         trust_desc.setWordWrap(True)
         trust_layout.addWidget(trust_title)
         trust_layout.addWidget(trust_desc)
@@ -140,12 +140,12 @@ class OnboardingDialog(QDialog):
 
         # 关联控制器信号
         controller.validation_started.connect(self._on_validation_started)
-        controller.validation_succeeded.connect(lambda: self.show_step(2))
+        controller.validation_succeeded.connect(self._on_validation_succeeded)
         controller.validation_failed.connect(self._show_error)
         controller.scan_started.connect(self._on_scan_started)
         controller.new_apps_discovered.connect(self.set_new_apps)
         controller.scan_failed.connect(self._show_scan_error)
-        controller.save_failed.connect(self._show_error)
+        controller.save_failed.connect(self._show_save_error)
         controller.completed.connect(self.accept)
 
         self.show_step(0)
@@ -227,7 +227,7 @@ class OnboardingDialog(QDialog):
             bl.setContentsMargins(10, 8, 10, 8)
             bl.setSpacing(2)
             bt = QLabel(f"{num}. {t}")
-            bt.setStyleSheet("font-size: 11px; font-weight: 700; color: #344054;")
+            bt.setStyleSheet("font-size: 12px; font-weight: 700; color: #20293A;")
             bd = QLabel(d)
             bd.setObjectName("subText")
             bl.addWidget(bt)
@@ -243,7 +243,7 @@ class OnboardingDialog(QDialog):
         ic_layout.setSpacing(8)
 
         field_head = QLabel("连接码")
-        field_head.setStyleSheet("font-size: 12px; font-weight: 700; color: #20293A;")
+        field_head.setStyleSheet("font-size: 13px; font-weight: 700; color: #20293A;")
         ic_layout.addWidget(field_head)
 
         row = QHBoxLayout()
@@ -254,14 +254,14 @@ class OnboardingDialog(QDialog):
         self.endpoint_edit.setAccessibleName("连接码")
         self.reveal_button = QPushButton("显示")
         self.reveal_button.setObjectName("secondary")
-        self.reveal_button.setFixedWidth(64)
+        self.reveal_button.setFixedWidth(68)
         self.reveal_button.clicked.connect(self._toggle_reveal)
         row.addWidget(self.endpoint_edit, 1)
         row.addWidget(self.reveal_button)
         ic_layout.addLayout(row)
 
         self.error_label = QLabel("")
-        self.error_label.setStyleSheet("color: #D9383A; font-size: 11px;")
+        self.error_label.setStyleSheet("color: #D9383A; font-size: 12px;")
         ic_layout.addWidget(self.error_label)
 
         layout.addWidget(input_card)
@@ -293,23 +293,46 @@ class OnboardingDialog(QDialog):
         action_row.addStretch(1)
         layout.addLayout(action_row)
 
-        # 应用多选滚动容器
+        # 应用多选滚动容器：复用纯白圆角卡片与透明滚动层，避免在系统深色模式下透出深灰底色
         scroll_card = QFrame()
-        scroll_card.setObjectName("card")
+        scroll_card.setObjectName("appListCard")
+        scroll_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         sc_layout = QVBoxLayout(scroll_card)
-        sc_layout.setContentsMargins(0, 0, 0, 0)
+        sc_layout.setContentsMargins(4, 6, 4, 6)
+        sc_layout.setSpacing(0)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
+        self.apps_scroll = QScrollArea()
+        self.apps_scroll.setObjectName("appListScrollArea")
+        self.apps_scroll.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.apps_scroll.setWidgetResizable(True)
+        self.apps_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.apps_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        if self.apps_scroll.viewport() is not None:
+            self.apps_scroll.viewport().setObjectName("qt_scrollarea_viewport")
+            self.apps_scroll.viewport().setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
         self.apps_host = QWidget()
+        self.apps_host.setObjectName("appListHost")
+        self.apps_host.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.apps_layout = QVBoxLayout(self.apps_host)
         self.apps_layout.setContentsMargins(12, 10, 12, 10)
         self.apps_layout.setSpacing(8)
+        self._apps_empty_hint = QLabel(
+            "点击上方“查找此电脑上的应用”选择允许小智控制的应用，也可以直接点击“完成设置”，稍后在“我的应用”中随时添加。"
+        )
+        self._apps_empty_hint.setObjectName("muted")
+        self._apps_empty_hint.setWordWrap(True)
+        self.apps_layout.addWidget(self._apps_empty_hint)
         self.apps_layout.addStretch(1)
-        scroll.setWidget(self.apps_host)
-        sc_layout.addWidget(scroll)
+        self.apps_scroll.setWidget(self.apps_host)
+        sc_layout.addWidget(self.apps_scroll)
 
         layout.addWidget(scroll_card, 1)
+
+        self.save_error_label = QLabel("")
+        self.save_error_label.setStyleSheet("color: #D9383A; font-size: 12px;")
+        self.save_error_label.setWordWrap(True)
+        layout.addWidget(self.save_error_label)
         return page
 
     def set_new_apps(self, apps) -> None:
@@ -320,24 +343,36 @@ class OnboardingDialog(QDialog):
                 item.widget().deleteLater()
         self.app_checks.clear()
 
-        for app in apps:
-            check = QCheckBox(app.display_name)
-            check.setStyleSheet("font-size: 13px; font-weight: 500; color: #20293A;")
-            check.setAccessibleName(f"允许{app.display_name}")
-            self.app_checks[app.app_id] = check
-            self.apps_layout.insertWidget(self.apps_layout.count() - 1, check)
+        if apps:
+            for app in apps:
+                check = QCheckBox(app.display_name)
+                check.setStyleSheet("font-size: 14px; font-weight: 500; color: #20293A;")
+                check.setAccessibleName(f"允许{app.display_name}")
+                self.app_checks[app.app_id] = check
+                self.apps_layout.insertWidget(self.apps_layout.count() - 1, check)
+            self.scan_status.setText(f"已找到 {len(apps)} 个应用")
+        else:
+            empty_hint = QLabel(
+                "未发现新增应用。直接点击“完成设置”即可，之后可随时在“我的应用”中管理已扫描的应用。"
+            )
+            empty_hint.setObjectName("muted")
+            empty_hint.setWordWrap(True)
+            self.apps_layout.insertWidget(self.apps_layout.count() - 1, empty_hint)
+            self.scan_status.setText("已找到 0 个新应用")
 
-        self.scan_status.setText(f"已找到 {len(apps)} 个应用")
         self.scan_button.setEnabled(True)
         self.scan_button.setText("重新查找")
 
     def show_step(self, step_index: int) -> None:
-        """切换至指定步骤并更新顶部三步进度指示器与底部按钮文案。"""
+        """切换至指定步骤并更新顶部三步进度指示器与底部按钮文案及可用状态。"""
         self.stepper.set_current_step(step_index)
         self.stack.setCurrentIndex(step_index)
         self.step_label.setText(f"第 {step_index + 1} 步，共 3 步")
 
         self.back_button.setVisible(step_index > 0)
+        self.back_button.setEnabled(True)
+        self.next_button.setEnabled(True)
+        self.save_error_label.setText("")
         if step_index == 1:
             self.next_button.setText("验证并继续")
         elif step_index == 2:
@@ -346,7 +381,9 @@ class OnboardingDialog(QDialog):
             self.next_button.setText("下一步")
 
     def go_back(self) -> None:
-        """返回上一步。"""
+        """返回上一步，并作废尚未完成的异步请求。"""
+        if hasattr(self.controller, "invalidate_pending_requests"):
+            self.controller.invalidate_pending_requests()
         idx = self.stack.currentIndex()
         if idx > 0:
             self.show_step(idx - 1)
@@ -361,8 +398,21 @@ class OnboardingDialog(QDialog):
             self.error_label.setText("")
             self.controller.verify(raw_text)
         elif idx == 2:
+            self.save_error_label.setText("")
             selected_ids = [aid for aid, cb in self.app_checks.items() if cb.isChecked()]
             self.controller.complete(selected_ids)
+
+    def reject(self) -> None:
+        """关闭或取消向导时作废进行中的后台请求。"""
+        if hasattr(self.controller, "invalidate_pending_requests"):
+            self.controller.invalidate_pending_requests()
+        super().reject()
+
+    def closeEvent(self, event) -> None:
+        """窗口关闭时作废进行中的后台请求。"""
+        if hasattr(self.controller, "invalidate_pending_requests"):
+            self.controller.invalidate_pending_requests()
+        super().closeEvent(event)
 
     def visible_copy(self) -> str:
         """获取向导当前可见文本以供安全测试断言。"""
@@ -382,15 +432,32 @@ class OnboardingDialog(QDialog):
 
     def _on_validation_started(self) -> None:
         self.next_button.setEnabled(False)
+        self.back_button.setEnabled(False)
         self.next_button.setText("正在验证...")
         self.error_label.setText("正在确认连接码可用性...")
-        self.error_label.setStyleSheet("color: #4054D9; font-size: 11px;")
+        self.error_label.setStyleSheet("color: #4054D9; font-size: 12px;")
+
+    def _on_validation_succeeded(self) -> None:
+        """连接码校验成功后清除验证提示，并进入第 3 步同时恢复主按钮可用状态。"""
+        self.error_label.setText("")
+        self.show_step(2)
 
     def _show_error(self, message: str) -> None:
         self.next_button.setEnabled(True)
+        self.back_button.setEnabled(True)
         self.next_button.setText("验证并继续")
         self.error_label.setText(message)
-        self.error_label.setStyleSheet("color: #D9383A; font-size: 11px;")
+        self.error_label.setStyleSheet("color: #D9383A; font-size: 12px;")
+
+    def _show_save_error(self, message: str) -> None:
+        """在第 3 步展示配置保存失败提示，并保持“完成设置”按钮可用。"""
+        self.next_button.setEnabled(True)
+        self.back_button.setEnabled(True)
+        if self.stack.currentIndex() == 2:
+            self.next_button.setText("完成设置")
+            self.save_error_label.setText(message)
+        else:
+            self._show_error(message)
 
     def _on_scan_started(self) -> None:
         self.scan_button.setEnabled(False)

@@ -153,13 +153,13 @@ def test_audit_release_directory_checks_structure_and_sha256(tmp_path: Path):
         else:
             (src_repo / doc).write_text(f"# {doc}\n" + "valid compliant dummy text " * 10, encoding="utf-8")
 
-    portable_zip = release_dir / "MCP助手-v1.0.0-绿色免安装版.zip"
+    portable_zip = release_dir / "MCP助手-v1.1.0-绿色免安装版.zip"
     # 创建有效的 zip，内含 MCPAssistant/NO-SALE-ADDENDUM.md
     with zipfile.ZipFile(portable_zip, "w") as zf:
         zf.writestr("MCPAssistant/MCPAssistant.exe", b"dummy exe data" * 100)
         zf.writestr("MCPAssistant/NO-SALE-ADDENDUM.md", b"# No Sale Addendum")
 
-    setup_exe = release_dir / "MCP助手-v1.0.0-安装版.exe"
+    setup_exe = release_dir / "MCP助手-v1.1.0-安装版.exe"
     setup_exe.write_bytes(b"dummy setup exe content" * 100)
 
     # 计算真实哈希
@@ -168,7 +168,7 @@ def test_audit_release_directory_checks_structure_and_sha256(tmp_path: Path):
 
     sums_file = release_dir / "SHA256SUMS.txt"
     sums_file.write_text(
-        f"{zip_hash}  MCP助手-v1.0.0-绿色免安装版.zip\n{setup_hash}  MCP助手-v1.0.0-安装版.exe\n",
+        f"{zip_hash}  MCP助手-v1.1.0-绿色免安装版.zip\n{setup_hash}  MCP助手-v1.1.0-安装版.exe\n",
         encoding="utf-8",
     )
 
@@ -182,7 +182,7 @@ def test_audit_release_directory_checks_structure_and_sha256(tmp_path: Path):
     assert len(errors) == 0, f"有效的发布目录应无错误，但发现: {errors}"
 
     # 篡改哈希时应报错
-    sums_file.write_text(f"0000000000000000000000000000000000000000000000000000000000000000  MCP助手-v1.0.0-绿色免安装版.zip\n", encoding="utf-8")
+    sums_file.write_text(f"0000000000000000000000000000000000000000000000000000000000000000  MCP助手-v1.1.0-绿色免安装版.zip\n", encoding="utf-8")
     errors_tampered = check_release_directory_structure(release_dir, min_file_size=100)
     assert any("哈希不匹配" in e or "SHA256" in e for e in errors_tampered)
 

@@ -15,6 +15,7 @@ class ApplicationsController(QObject):
     items_changed = Signal(list)
     counts_changed = Signal(dict)
     allowed_items_changed = Signal(list)
+    bucket_changed = Signal(object)
     busy_changed = Signal(bool)
     user_error = Signal(str)
     _scan_finished = Signal(int, object)
@@ -84,6 +85,7 @@ class ApplicationsController(QObject):
     def set_bucket(self, bucket: AppBucket) -> None:
         """切换当前激活的分组标签（已允许/未允许/需要处理）。"""
         self._bucket = bucket
+        self.bucket_changed.emit(self._bucket)
         self._publish()
 
     def set_enabled(self, app_id: str, enabled: bool) -> None:
@@ -107,6 +109,7 @@ class ApplicationsController(QObject):
             if app is not None and not (getattr(app, "is_restricted", False) or getattr(app, "validation_status", "") == "dangerous"):
                 app.requires_user_attention = True
             self._bucket = AppBucket.NEEDS_ATTENTION
+            self.bucket_changed.emit(self._bucket)
             self.reload()
             self.user_error.emit("这个扫描入口不能直接允许，已移到“需要处理”。请选择软件主程序。")
             return

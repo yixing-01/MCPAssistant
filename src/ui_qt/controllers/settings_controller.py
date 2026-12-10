@@ -20,6 +20,7 @@ EDITABLE_FIELDS = {
     "auto_start_with_windows",
     "minimize_to_tray_on_close",
     "allow_run_apps",
+    "allow_force_close_apps",
     "allow_open_url",
     "allow_file_write",
 }
@@ -134,6 +135,11 @@ class SettingsController(QObject):
             self.save_failed.emit(message)
             return
 
+        from src.core.endpoint import validate_mcp_endpoint
+
         values = {name: getattr(candidate, name) for name in EDITABLE_FIELDS}
         values["allowed_write_dirs"] = list(candidate.allowed_write_dirs)
+        val = validate_mcp_endpoint(candidate.mcp_endpoint or "")
+        values["has_valid_endpoint"] = val.is_valid
+        values["masked_endpoint"] = "wss://api.xiaozhi.me/mcp/?token=••••••" if val.is_valid else "尚未设置连接码"
         self.saved.emit(values)

@@ -13,11 +13,15 @@ DEFAULT_MUTEX_NAME = "Local\\MCPAssistant_SingleInstance_Mutex"
 LEGACY_MUTEX_NAME = "Local\\XiaozhiMcpApp_SingleInstance_Mutex"
 
 if sys.platform == "win32":
-    kernel32 = ctypes.windll.kernel32
-    kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
-    kernel32.CreateMutexW.restype = wintypes.HANDLE
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    kernel32.CloseHandle.restype = wintypes.BOOL
+    # 使用独立 use_last_error=True 实例，确保 CreateMutexW 后通过 ctypes.get_last_error() 原子读取错误码
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    for _k32 in (_kernel32, ctypes.windll.kernel32):
+        _k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+        _k32.CreateMutexW.restype = wintypes.HANDLE
+        _k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        _k32.CloseHandle.restype = wintypes.BOOL
+else:
+    _kernel32 = None
 
 
 class SingleInstanceLock:
@@ -30,24 +34,23 @@ class SingleInstanceLock:
 
     def acquire(self) -> bool:
         """尝试获取单实例互斥锁。若已有运行中的实例，返回 False"""
-        if sys.platform != "win32":
+        if sys.platform != "win32" or _kernel32 is None:
             return True
 
         if self.handle:
             return True
 
-        kernel32 = ctypes.windll.kernel32
-        kernel32.SetLastError(0)
+        ctypes.set_last_error(0)
         # CreateMutexW(lpMutexAttributes, bInitialOwner, lpName)
-        handle = kernel32.CreateMutexW(None, False, self.name)
-        last_error = kernel32.GetLastError()
+        handle = _kernel32.CreateMutexW(None, False, self.name)
+        last_error = ctypes.get_last_error()
 
         if not handle:
             return False
 
         if last_error == ERROR_ALREADY_EXISTS:
             # 互斥体已存在，说明有前置实例正在运行
-            kernel32.CloseHandle(handle)
+            _kernel32.CloseHandle(handle)
             self.handle = None
             self._is_owner = False
             return False
@@ -58,10 +61,9 @@ class SingleInstanceLock:
 
     def release(self):
         """释放并关闭互斥体句柄，支持多次调用不崩溃"""
-        if sys.platform == "win32" and self.handle:
+        if sys.platform == "win32" and _kernel32 is not None and self.handle:
             try:
-                kernel32 = ctypes.windll.kernel32
-                kernel32.CloseHandle(self.handle)
+                _kernel32.CloseHandle(self.handle)
             except Exception:
                 pass
             self.handle = None

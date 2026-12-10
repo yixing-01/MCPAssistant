@@ -51,6 +51,16 @@ def test_success_updates_only_supported_user_fields(qtbot):
     assert saved.mcp_endpoint == ""
 
 
+def test_settings_controller_saves_force_close_permission(qtbot):
+    """验证设置控制器能够保存强制退出权限"""
+    config = MagicMock()
+    config.load_config.return_value = AppConfig()
+    controller = SettingsController(config, lambda: False, lambda value: True)
+    with qtbot.waitSignal(controller.saved, timeout=1000):
+        controller.save({"allow_force_close_apps": True})
+    assert config.save_config.call_args.args[0].allow_force_close_apps is True
+
+
 def test_file_write_requires_an_existing_user_selected_folder(qtbot, tmp_path):
     """允许写入文件时，必须指定已存在的用户所选目录。"""
     config = MagicMock()

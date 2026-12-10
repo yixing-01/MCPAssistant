@@ -338,12 +338,12 @@ class PipeBridge:
                         proc.stdin.write(raw_data + b"\n")
                         proc.stdin.flush()
 
-                # 创建全双工消息转发任务
+                # 创建全双工消息转发任务（不将 t_stderr 纳入中断条件，防止 stderr 提前关闭误杀健康会话）
                 t1 = _spawn_task(self._pump_ws_to_stdin(ws, proc))
                 t2 = _spawn_task(self._pump_stdout_to_ws(proc, ws))
 
                 done, pending = await asyncio.wait(
-                    [t1, t2, t_stderr, stop_task],
+                    [t1, t2, stop_task],
                     return_when=asyncio.FIRST_COMPLETED
                 )
 
@@ -353,6 +353,10 @@ class PipeBridge:
                         exc = task.exception()
                         if exc:
                             raise exc
+
+                # 非主动停止时，若任一核心通信泵提前正常结束（例如 stdout EOF），抛出异常走指数退避重连，防止零延迟空转
+                if stop_task not in done and not self._is_stopped():
+                    raise RuntimeError("MCP 通信通道已结束，准备重连")
         finally:
             # 彻底清理本会话中创建的所有未完成异步任务，杜绝任务泄漏
             for task in list(session_tasks):

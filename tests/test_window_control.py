@@ -8,7 +8,9 @@ import pytest
 
 from src.catalog.models import AppEntry, LaunchType, make_stable_identity
 from src.catalog.window_control import (
+    AuthorizedWindowMatch,
     CloseStatus,
+    MultiAppCloseResult,
     NativeWindowApi,
     WindowCloseResult,
     WindowController,
@@ -26,8 +28,13 @@ class FakeWindowApi(NativeWindowApi):
         self.auto_close_on_post: bool = True  # 是否在收到 WM_CLOSE 后自动销毁/隐藏窗口
         self.access_denied_pids: set[int] = set()
         self.post_message_errors: Dict[int, int] = {}  # hwnd -> error_code (如 5 为 ERROR_ACCESS_DENIED)
+        self.enum_calls: int = 0
+        self.total_slept: float = 0.0
+        self.simulated_time: float = 1000.0
+        self.terminated_pids: List[int] = []
 
     def enum_top_level_windows(self) -> List[int]:
+        self.enum_calls += 1
         return list(self.windows.keys())
 
     def is_window(self, hwnd: int) -> bool:
@@ -92,8 +99,21 @@ class FakeWindowApi(NativeWindowApi):
             self.closed_hwnds.append(hwnd)
         return True, 0
 
+    def get_time(self) -> float:
+        return self.simulated_time
+
     def sleep(self, seconds: float) -> None:
-        pass
+        self.total_slept += seconds
+        self.simulated_time += seconds
+
+    def terminate_process(self, pid: int) -> tuple[bool, int]:
+        if pid <= 4 or pid == os.getpid():
+            return False, 5
+        self.terminated_pids.append(pid)
+        for w in list(self.windows.values()):
+            if w.pid == pid:
+                self.closed_hwnds.append(w.hwnd)
+        return True, 0
 
 
 def make_test_app(
@@ -397,9 +417,14 @@ def test_no_kill_or_shell_command_in_code():
         # 允许注释或文档提及，但代码执行逻辑中不能有调用
         assert f"subprocess.run" not in src or "shell=True" not in src
         assert "taskkill" not in src
-        assert "TerminateProcess" not in src
         assert "Stop-Process" not in src
         assert "SendInput" not in src
+
+    # 验证 TerminateProcess 绝不在普通优雅关闭函数中使用，仅作为显式强制退出的底层受控原语
+    close_src = inspect.getsource(window_control.WindowController.close_app_windows)
+    close_all_src = inspect.getsource(window_control.WindowController.close_authorized_app_windows)
+    assert "TerminateProcess" not in close_src
+    assert "TerminateProcess" not in close_all_src
 
 
 def test_close_post_message_access_denied():
@@ -585,4 +610,267 @@ def test_native_win32_temporary_window_lifecycle():
     finally:
         api.user32.DestroyWindow(hwnd)
         assert api.is_window(hwnd) is False
+
+
+class FakeTrustVerifier:
+    def __init__(self, trusted_pairs=()):
+        self.trusted_pairs = {tuple(p) for p in trusted_pairs}
+
+    def is_trusted_secondary(self, target_path, candidate_path):
+        return (target_path, candidate_path) in self.trusted_pairs
+
+
+def test_shortcut_secondary_signed_identity_can_match_visible_main_window():
+    app = make_test_app(
+        display_name="剪映专业版",
+        launch_type=LaunchType.SHORTCUT,
+        launch_target=r"C:\App\JianyingPro.lnk",
+        resolved_target=r"C:\App\v1\JianyingPro.exe",
+    )
+    windows = [
+        WindowTarget(
+            hwnd=101,
+            pid=2001,
+            process_path=r"C:\App\v2\JianyingPro.exe",
+        )
+    ]
+    verifier = FakeTrustVerifier({(
+        WindowController._normalize_path(app.resolved_target),
+        WindowController._normalize_path(windows[0].process_path),
+    )})
+    controller = WindowController(api=FakeWindowApi(windows), trust_verifier=verifier)
+    assert controller.find_eligible_windows(app) == [101]
+
+
+def test_secondary_match_is_never_used_for_unrelated_win32_entry():
+    app = make_test_app(exe_path=r"C:\App\one.exe")
+    windows = [
+        WindowTarget(
+            hwnd=101,
+            pid=2001,
+            process_path=r"C:\Other\one.exe",
+        )
+    ]
+    verifier = FakeTrustVerifier({(
+        WindowController._normalize_path(app.exe_path),
+        WindowController._normalize_path(windows[0].process_path),
+    )})
+    controller = WindowController(api=FakeWindowApi(windows), trust_verifier=verifier)
+    assert controller.find_eligible_windows(app) == []
+
+
+def test_secondary_match_rejects_different_filename():
+    app = make_test_app(
+        launch_type=LaunchType.SHORTCUT,
+        resolved_target=r"C:\App\v1\Launcher.exe",
+    )
+    windows = [
+        WindowTarget(
+            hwnd=101,
+            pid=2001,
+            process_path=r"C:\App\v2\Payload.exe",
+        )
+    ]
+    verifier = FakeTrustVerifier({(
+        WindowController._normalize_path(app.resolved_target),
+        WindowController._normalize_path(windows[0].process_path),
+    )})
+    controller = WindowController(api=FakeWindowApi(windows), trust_verifier=verifier)
+    assert controller.find_eligible_windows(app) == []
+
+
+def test_secondary_match_rejects_when_trust_verifier_fails_or_raises():
+    app = make_test_app(
+        launch_type=LaunchType.SHORTCUT,
+        resolved_target=r"C:\App\v1\JianyingPro.exe",
+    )
+    windows = [
+        WindowTarget(
+            hwnd=101,
+            pid=2001,
+            process_path=r"C:\App\v2\JianyingPro.exe",
+        )
+    ]
+    class ErrorTrustVerifier:
+        def is_trusted_secondary(self, target_path, candidate_path):
+            raise RuntimeError("Verification error")
+
+    controller = WindowController(api=FakeWindowApi(windows), trust_verifier=ErrorTrustVerifier())
+    assert controller.find_eligible_windows(app) == []
+
+
+def test_secondary_match_still_filters_hidden_tool_owned_and_cloaked():
+    app = make_test_app(
+        launch_type=LaunchType.SHORTCUT,
+        resolved_target=r"C:\App\v1\JianyingPro.exe",
+    )
+    windows = [
+        WindowTarget(hwnd=101, pid=2001, process_path=r"C:\App\v2\JianyingPro.exe", is_visible=False),
+        WindowTarget(hwnd=102, pid=2001, process_path=r"C:\App\v2\JianyingPro.exe", is_tool_window=True),
+        WindowTarget(hwnd=103, pid=2001, process_path=r"C:\App\v2\JianyingPro.exe", has_owner=True),
+        WindowTarget(hwnd=104, pid=2001, process_path=r"C:\App\v2\JianyingPro.exe", is_cloaked=True),
+    ]
+    verifier = FakeTrustVerifier({(
+        WindowController._normalize_path(app.resolved_target),
+        WindowController._normalize_path(r"C:\App\v2\JianyingPro.exe"),
+    )})
+    controller = WindowController(api=FakeWindowApi(windows), trust_verifier=verifier)
+    assert controller.find_eligible_windows(app) == []
+
+
+def test_secondary_match_identity_change_between_discovery_and_close():
+    app = make_test_app(
+        launch_type=LaunchType.SHORTCUT,
+        resolved_target=r"C:\App\v1\JianyingPro.exe",
+    )
+    target = WindowTarget(hwnd=101, pid=2001, process_path=r"C:\App\v2\JianyingPro.exe")
+    api = FakeWindowApi([target])
+    verifier = FakeTrustVerifier({(
+        WindowController._normalize_path(app.resolved_target),
+        WindowController._normalize_path(target.process_path),
+    )})
+    controller = WindowController(api=api, trust_verifier=verifier)
+
+    # 发现时可匹配
+    assert controller.find_eligible_windows(app) == [101]
+
+    # 模拟在发现之后、发送前篡改进程路径
+    original_find = controller.find_eligible_windows
+
+    def hooked_find(entry):
+        res = original_find(entry)
+        target.process_path = r"C:\Other\Unknown.exe"
+        return res
+
+    controller.find_eligible_windows = hooked_find
+
+    result = controller.close_app_windows(app)
+    assert result.status == CloseStatus.ACCESS_DENIED
+    assert len(api.post_message_calls) == 0
+
+
+def test_close_all_enumerates_once_and_uses_one_shared_wait():
+    apps = [
+        make_test_app(display_name="A", exe_path=r"C:\Apps\A\a.exe").model_copy(update={"app_id": "app-a"}),
+        make_test_app(display_name="B", exe_path=r"C:\Apps\B\b.exe").model_copy(update={"app_id": "app-b"}),
+        make_test_app(display_name="C", exe_path=r"C:\Apps\C\c.exe").model_copy(update={"app_id": "app-c"}),
+    ]
+    api = FakeWindowApi([
+        WindowTarget(hwnd=101, pid=2001, process_path=r"C:\Apps\A\a.exe"),
+        WindowTarget(hwnd=102, pid=2002, process_path=r"C:\Apps\B\b.exe"),
+        WindowTarget(hwnd=103, pid=2003, process_path=r"C:\Apps\C\c.exe"),
+    ])
+    api.auto_close_on_post = False
+    controller = WindowController(api=api, trust_verifier=FakeTrustVerifier())
+    result = controller.close_authorized_app_windows(apps, timeout_sec=3.0)
+    assert api.enum_calls == 1
+    assert api.total_slept <= 3.1
+    assert set(result.by_app_id) == {app.app_id for app in apps}
+    assert len(result.remaining) == 3
+
+
+def test_close_all_excludes_self_parent_and_system_processes():
+    app_calc = make_test_app(display_name="Calculator", exe_path=r"C:\Apps\Calc\calc.exe").model_copy(update={"app_id": "app-calc"})
+    app_cmd = make_test_app(display_name="CMD", exe_path=r"C:\Windows\System32\cmd.exe").model_copy(update={"app_id": "app-cmd"})
+    app_installer = make_test_app(display_name="Installer", exe_path=r"C:\Apps\Setup\setup.exe").model_copy(update={"app_id": "app-setup"})
+
+    current_pid = os.getpid()
+    parent_pid = os.getppid() if hasattr(os, "getppid") else 999999
+
+    api = FakeWindowApi([
+        WindowTarget(hwnd=101, pid=current_pid, process_path=r"C:\Apps\MCP\MCPAssistant.exe"), # 排除自身
+        WindowTarget(hwnd=102, pid=parent_pid, process_path=r"C:\Apps\Parent\parent.exe"),     # 排除父进程
+        WindowTarget(hwnd=103, pid=4, process_path=r"C:\Windows\System32\ntoskrnl.exe"),       # 排除系统 PID 4
+        WindowTarget(hwnd=104, pid=2004, process_path=r"C:\Windows\System32\cmd.exe"),         # 排除高危系统程序
+        WindowTarget(hwnd=105, pid=2005, process_path=r"C:\Apps\Setup\setup.exe"),             # 排除安装程序
+        WindowTarget(hwnd=106, pid=2006, process_path=r"C:\Apps\Calc\calc.exe"),               # 正常授权程序
+    ])
+    controller = WindowController(api=api, trust_verifier=FakeTrustVerifier())
+    matches = controller.discover_open_authorized_windows([app_calc, app_cmd, app_installer])
+    assert len(matches) == 1
+    assert matches[0].hwnd == 106
+    assert matches[0].app_id == "app-calc"
+
+
+def test_close_all_deduplicates_duplicate_catalog_entries_for_same_window():
+    # 两个不同的 AppEntry 指向同一份物理程序
+    app1 = make_test_app(display_name="App1", exe_path=r"C:\Apps\Same\same.exe").model_copy(update={"app_id": "app-1"})
+    app2 = make_test_app(display_name="App2", exe_path=r"C:\Apps\Same\same.exe").model_copy(update={"app_id": "app-2"})
+    api = FakeWindowApi([
+        WindowTarget(hwnd=101, pid=2001, process_path=r"C:\Apps\Same\same.exe")
+    ])
+    controller = WindowController(api=api, trust_verifier=FakeTrustVerifier())
+    matches = controller.discover_open_authorized_windows([app1, app2])
+    # 针对同一个 HWND 仅匹配一次
+    assert len(matches) == 1
+    result = controller.close_authorized_app_windows([app1, app2], timeout_sec=1.0)
+    assert len(api.post_message_calls) == 1
+    assert api.post_message_calls[0][0] == 101
+
+
+def test_close_all_zero_matching_windows_returns_empty_without_posting():
+    app = make_test_app(display_name="App", exe_path=r"C:\Apps\App\app.exe")
+    api = FakeWindowApi([]) # 桌面无窗口
+    controller = WindowController(api=api, trust_verifier=FakeTrustVerifier())
+    result = controller.close_authorized_app_windows([app], timeout_sec=1.0)
+    assert len(result.by_app_id) == 0
+    assert len(result.remaining) == 0
+    assert len(api.post_message_calls) == 0
+
+
+def test_close_all_manual_open_origin_is_irrelevant():
+    app = make_test_app(display_name="ManualApp", exe_path=r"C:\Apps\User\app.exe").model_copy(update={"app_id": "manual-app"})
+    api = FakeWindowApi([
+        WindowTarget(hwnd=101, pid=5001, process_path=r"C:\Apps\User\app.exe")
+    ])
+    controller = WindowController(api=api, trust_verifier=FakeTrustVerifier())
+    matches = controller.discover_open_authorized_windows([app])
+    assert len(matches) == 1
+    assert matches[0].hwnd == 101
+    assert matches[0].app_id == "manual-app"
+
+
+def test_terminate_process_rejects_self_parent_and_system_pid():
+    api = FakeWindowApi([])
+    self_pid = os.getpid()
+    assert api.terminate_process(0) == (False, 5)
+    assert api.terminate_process(4) == (False, 5)
+    assert api.terminate_process(self_pid) == (False, 5)
+
+
+def test_force_terminate_app_process_validates_identity_and_terminates():
+    app = make_test_app(exe_path=r"C:\Apps\Player\player.exe")
+    api = FakeWindowApi([
+        WindowTarget(hwnd=101, pid=3001, process_path=r"C:\Apps\Player\player.exe")
+    ])
+    controller = WindowController(api=api)
+    ok, cat = controller.force_terminate_app_process(app, 3001, r"C:\Apps\Player\player.exe")
+    assert ok is True
+    assert cat == "SUCCESS"
+    assert 3001 in api.terminated_pids
+
+
+def test_force_terminate_app_process_rejects_on_identity_change():
+    app = make_test_app(exe_path=r"C:\Apps\Player\player.exe")
+    api = FakeWindowApi([
+        # PID 3001 当前属于其它程序
+        WindowTarget(hwnd=101, pid=3001, process_path=r"C:\Other\malicious.exe")
+    ])
+    controller = WindowController(api=api)
+    ok, cat = controller.force_terminate_app_process(app, 3001, r"C:\Apps\Player\player.exe")
+    assert ok is False
+    assert cat == "IDENTITY_CHANGED"
+    assert 3001 not in api.terminated_pids
+
+
+def test_force_terminate_app_process_rejects_nonexistent_pid():
+    app = make_test_app(exe_path=r"C:\Apps\Player\player.exe")
+    api = FakeWindowApi([]) # 无此 PID
+    controller = WindowController(api=api)
+    ok, cat = controller.force_terminate_app_process(app, 9999, r"C:\Apps\Player\player.exe")
+    assert ok is False
+    assert cat == "PROCESS_NOT_FOUND"
+
+
+
 

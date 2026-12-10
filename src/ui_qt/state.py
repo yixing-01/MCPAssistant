@@ -12,6 +12,7 @@ class ProductStatusKind(str, Enum):
     READY = "ready"
     CONNECTING = "connecting"
     RECOVERING = "recovering"
+    STOPPED = "stopped"
     ACTION_REQUIRED = "action_required"
     SETUP_REQUIRED = "setup_required"
 
@@ -59,6 +60,13 @@ def map_service_status(
             ProductStatusKind.CONNECTING,
             "正在连接 MCP 服务",
             "通常只需要几秒钟。",
+        )
+    if status is ServiceStatus.STOPPED:
+        return ProductStatus(
+            ProductStatusKind.STOPPED,
+            "MCP 服务已暂停",
+            "后台连接已停止，你可以随时点击下方按钮重新启动连接。",
+            "重新连接",
         )
     if status in (ServiceStatus.RECONNECTING, ServiceStatus.ERROR) and reconnect_attempt <= 3:
         return ProductStatus(

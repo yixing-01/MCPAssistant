@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
@@ -75,6 +75,7 @@ class SettingsPage(QWidget):
             "auto_start_with_windows": ToggleSwitch(),
             "minimize_to_tray_on_close": ToggleSwitch(),
             "allow_run_apps": ToggleSwitch(),
+            "allow_force_close_apps": ToggleSwitch(),
             "allow_open_url": ToggleSwitch(),
             "allow_file_write": ToggleSwitch(),
         }
@@ -84,6 +85,7 @@ class SettingsPage(QWidget):
             "auto_start_with_windows": ("开机后自动准备好", "电脑启动时MCP助手在后台就绪，无需手动启动"),
             "minimize_to_tray_on_close": ("关闭窗口后继续运行", "关闭主窗口后保持在系统托盘，继续在后台保持连接"),
             "allow_run_apps": ("允许小智控制已授权应用的启动与关闭", "严格按照你在“我的应用”中勾选的软件执行"),
+            "allow_force_close_apps": ("允许强制退出已授权应用", "仅在正常关闭失败且您明确要求“强制退出”时使用，可能导致未保存内容丢失。"),
             "allow_open_url": ("允许通过 MCP 打开安全网页", "仅允许通过系统默认浏览器打开标准安全网址"),
             "allow_file_write": ("允许通过 MCP 在指定文件夹创建文件", "限制通过 MCP 写入文件的范围，保护其他磁盘目录"),
         }
@@ -95,16 +97,17 @@ class SettingsPage(QWidget):
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
 
         # 滚动区域以适应不同分辨率
-        scroll = QScrollArea(self)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll = QScrollArea(self)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         container = QWidget()
         container.setObjectName("pageRoot")
         container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QVBoxLayout(container)
-        layout.setContentsMargins(32, 24, 32, 24)
+        layout.setContentsMargins(32, 24, 32, 20)
         layout.setSpacing(16)
 
         # 页面标题
@@ -121,7 +124,7 @@ class SettingsPage(QWidget):
         # 卡片分组构建
         sections = (
             ("常规", ("auto_start_with_windows", "minimize_to_tray_on_close")),
-            ("连接与隐私", ("allow_run_apps", "allow_open_url", "allow_file_write")),
+            ("连接与隐私", ("allow_run_apps", "allow_force_close_apps", "allow_open_url", "allow_file_write")),
         )
 
         for heading, fields in sections:
@@ -151,7 +154,7 @@ class SettingsPage(QWidget):
                 conn_title = QLabel("MCP 连接")
                 conn_title.setObjectName("itemTitle")
                 self.connection_status_label = QLabel("连接码已安全保存")
-                self.connection_status_label.setStyleSheet("font-size: 13px; font-weight: 600; color: #16845B;")
+                self.connection_status_label.setStyleSheet("font-size: 13px; font-weight: 500; color: #16845B;")
                 self.connection_endpoint_label = QLabel("wss://api.xiaozhi.me/mcp/?token=••••••")
                 self.connection_endpoint_label.setObjectName("subText")
 
@@ -222,24 +225,7 @@ class SettingsPage(QWidget):
 
             layout.addWidget(card)
 
-        # 底部操作栏：仅保留高级设置折叠与保存设置，不保留容易产生误解的重新连接按钮
-        btn_bar = QHBoxLayout()
-        btn_bar.setSpacing(12)
-
-        self.advanced_button = QPushButton("高级设置  ›")
-        self.advanced_button.setObjectName("secondary")
-        self.advanced_button.clicked.connect(self._toggle_advanced)
-        btn_bar.addWidget(self.advanced_button)
-        btn_bar.addStretch(1)
-
-        self.save_button = QPushButton("保存设置")
-        self.save_button.setObjectName("primary")
-        self.save_button.setFixedWidth(120)
-        self.save_button.clicked.connect(self._save)
-        btn_bar.addWidget(self.save_button)
-        layout.addLayout(btn_bar)
-
-        # 高级设置折叠面板
+        # 高级设置折叠面板（位于滚动区内，展开时自动滚动至可见区域）
         self.advanced_panel = QFrame()
         self.advanced_panel.setObjectName("card")
         self.advanced_panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -273,8 +259,29 @@ class SettingsPage(QWidget):
         layout.addWidget(self.advanced_panel)
 
         layout.addStretch(1)
-        scroll.setWidget(container)
-        main_layout.addWidget(scroll)
+        self.scroll.setWidget(container)
+        main_layout.addWidget(self.scroll, 1)
+
+        # 固定底部操作栏：确保“保存设置”和“高级设置”始终在首屏底部可见，不会被滚出视口
+        footer_bar = QFrame()
+        footer_bar.setObjectName("settingsFooterBar")
+        footer_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        btn_bar = QHBoxLayout(footer_bar)
+        btn_bar.setContentsMargins(32, 12, 32, 16)
+        btn_bar.setSpacing(12)
+
+        self.advanced_button = QPushButton("高级设置  ›")
+        self.advanced_button.setObjectName("secondary")
+        self.advanced_button.clicked.connect(self._toggle_advanced)
+        btn_bar.addWidget(self.advanced_button)
+        btn_bar.addStretch(1)
+
+        self.save_button = QPushButton("保存设置")
+        self.save_button.setObjectName("primary")
+        self.save_button.setFixedWidth(120)
+        self.save_button.clicked.connect(self._save)
+        btn_bar.addWidget(self.save_button)
+        main_layout.addWidget(footer_bar)
 
         # 信号绑定
         controller.loaded.connect(self._load_values)
@@ -286,6 +293,13 @@ class SettingsPage(QWidget):
         will_show = self.advanced_panel.isHidden()
         self.advanced_panel.setVisible(will_show)
         self.advanced_button.setText("高级设置  ⌄" if will_show else "高级设置  ›")
+        if will_show:
+            # 展开后在布局更新完成后自动滚动到底部，让高级设置面板立即映入眼帘
+            def _scroll_to_bottom() -> None:
+                vbar = self.scroll.verticalScrollBar()
+                if vbar is not None:
+                    vbar.setValue(vbar.maximum())
+            QTimer.singleShot(0, _scroll_to_bottom)
 
     def _update_dir_list(self) -> None:
         while self.dir_list_container.count():
@@ -309,7 +323,7 @@ class SettingsPage(QWidget):
                 r_layout.setContentsMargins(8, 2, 8, 2)
                 r_layout.setSpacing(8)
                 lbl = QLabel(d)
-                lbl.setStyleSheet("font-size: 12px; color: #344054;")
+                lbl.setStyleSheet("font-size: 13px; color: #344054;")
                 lbl.setWordWrap(True)
                 r_layout.addWidget(lbl, 1)
 
@@ -330,10 +344,10 @@ class SettingsPage(QWidget):
         masked = values.get("masked_endpoint", "")
         if has_valid:
             self.connection_status_label.setText("连接码已安全保存")
-            self.connection_status_label.setStyleSheet("font-size: 13px; font-weight: 600; color: #16845B;")
+            self.connection_status_label.setStyleSheet("font-size: 13px; font-weight: 500; color: #16845B;")
         else:
             self.connection_status_label.setText("尚未设置连接码")
-            self.connection_status_label.setStyleSheet("font-size: 13px; font-weight: 600; color: #D9383A;")
+            self.connection_status_label.setStyleSheet("font-size: 13px; font-weight: 500; color: #D9383A;")
         if masked:
             self.connection_endpoint_label.setText(masked)
 

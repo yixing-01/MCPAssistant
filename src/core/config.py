@@ -240,6 +240,10 @@ class AppConfig(BaseModel):
     allow_calculator: bool = Field(default=True, description="是否允许数学计算器工具")
     allow_open_url: bool = Field(default=True, description="是否允许打开网页")
     allow_run_apps: bool = Field(default=True, description="是否允许控制已授权软件的启动与关闭")
+    allow_force_close_apps: bool = Field(
+        default=False,
+        description="是否允许在正常关闭失败并再次确认后强制退出已授权应用",
+    )
     allow_cmd_commands: bool = Field(default=False, description="是否允许执行CMD命令白名单（默认关闭）")
     allow_file_write: bool = Field(default=False, description="是否允许写入文件（默认关闭）")
 

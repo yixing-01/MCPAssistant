@@ -38,6 +38,7 @@ class ServiceController(QObject):
         self.bridge: PipeBridge | None = None
         self._is_busy = False
         self._shutdown_requested = False
+        self._shutdown_thread: threading.Thread | None = None
         self._active_worker_count = 0
         self._op_lock = threading.Lock()
         # 使用队列连接确保跨线程回调安全发送到 Qt 事件循环中
@@ -45,10 +46,6 @@ class ServiceController(QObject):
         self._async_stop_done.connect(self._on_async_stop_done, Qt.ConnectionType.QueuedConnection)
         self._async_restart_done.connect(self._on_async_restart_done, Qt.ConnectionType.QueuedConnection)
         self._async_shutdown_done.connect(self._on_async_shutdown_done, Qt.ConnectionType.QueuedConnection)
-
-    def is_busy(self) -> bool:
-        """检查控制器当前是否正在执行后台异步停止或重启操作。"""
-        return self._is_busy
 
     def _server_command(self) -> tuple[str, str]:
         """确定 MCP 服务的 Python 解释器与脚本/参数入口。"""
@@ -245,8 +242,17 @@ class ServiceController(QObject):
                         self._async_shutdown_done.emit(self.bridge is None and ok)
 
                 t = threading.Thread(target=_shutdown_worker, name="ServiceControllerShutdownThread", daemon=True)
+                self._shutdown_thread = t
                 t.start()
             return True
+
+    def wait_for_shutdown(self, timeout: float = 2.0) -> bool:
+        """等待当前正在进行的异步停机工作线程完成，避免测试或生命周期切换时遗留后台线程。"""
+        t = getattr(self, "_shutdown_thread", None)
+        if t is not None and t.is_alive():
+            t.join(timeout=timeout)
+            return not t.is_alive()
+        return True
 
     @Slot(bool)
     def _on_async_shutdown_done(self, success: bool) -> None:

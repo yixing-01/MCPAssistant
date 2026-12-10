@@ -2,7 +2,7 @@
 ; 用于生成适合普通用户的一键安装 EXE 安装程序
 
 #define MyAppName "MCP助手"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "定义"
 #define MyAppExeName "MCPAssistant.exe"
 #define MyAppId "{{8F2C41B9-72E5-46B9-B37D-97D8C61E8D90}"
@@ -16,7 +16,7 @@ DefaultDirName={autopf}\MCPAssistant
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir=..\dist
-OutputBaseFilename=MCP助手-v1.0.0-win-x64-setup
+OutputBaseFilename=MCP助手-v1.1.0-win-x64-setup
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern

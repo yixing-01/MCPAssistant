@@ -192,6 +192,7 @@ class MainWindow(QMainWindow):
 
         self.help_button = QPushButton("帮助与故障排查")
         self.help_button.setObjectName("navButton")
+        self.help_button.setCheckable(True)
         help_icon_file = icon_dir / "help.svg"
         if help_icon_file.exists():
             self.help_button.setIcon(QIcon(str(help_icon_file)))
@@ -242,6 +243,13 @@ class MainWindow(QMainWindow):
             self._exit_timeout_timer.timeout.connect(self._on_exit_timeout)
             self._exit_timeout_timer.start(5000)
 
+            if getattr(self, "_exit_connected_signal", None) is not None:
+                try:
+                    self._exit_connected_signal.disconnect(self._on_exit_shutdown_finished)
+                except Exception:
+                    pass
+                self._exit_connected_signal = None
+
             try:
                 self.service_controller.shutdown_finished.connect(self._on_exit_shutdown_finished)
                 self._exit_connected_signal = self.service_controller.shutdown_finished
@@ -254,6 +262,13 @@ class MainWindow(QMainWindow):
             self._exit_timeout_timer.timeout.connect(self._on_exit_timeout)
             self._exit_timeout_timer.start(5000)
 
+            if getattr(self, "_exit_connected_signal", None) is not None:
+                try:
+                    self._exit_connected_signal.disconnect(self._on_exit_shutdown_finished)
+                except Exception:
+                    pass
+                self._exit_connected_signal = None
+
             try:
                 self.service_controller.stop_finished.connect(self._on_exit_shutdown_finished)
                 self._exit_connected_signal = self.service_controller.stop_finished
@@ -265,16 +280,6 @@ class MainWindow(QMainWindow):
 
     def _on_exit_shutdown_finished(self, success: bool = True) -> None:
         """异步停机完成后的回调，注销信号并根据结果退出或恢复。"""
-        try:
-            import shiboken6
-            if not shiboken6.isValid(self):
-                return
-        except Exception:
-            pass
-
-        if hasattr(self, "_exit_timeout_timer") and self._exit_timeout_timer.isActive():
-            self._exit_timeout_timer.stop()
-
         sig = getattr(self, "_exit_connected_signal", None)
         if sig is not None:
             try:
@@ -283,12 +288,43 @@ class MainWindow(QMainWindow):
                 pass
             self._exit_connected_signal = None
 
+        try:
+            import shiboken6
+            if not shiboken6.isValid(self):
+                return
+        except Exception:
+            pass
+
+        if hasattr(self, "_exit_timeout_timer") and self._exit_timeout_timer is not None:
+            try:
+                if self._exit_timeout_timer.isActive():
+                    self._exit_timeout_timer.stop()
+            except Exception:
+                pass
+
+        if getattr(self, "_is_closing", False):
+            if success:
+                self._finalize_exit()
+            return
+
         if not success:
             self._exit_in_progress = False
+            try:
+                import shiboken6
+                if not shiboken6.isValid(self):
+                    return
+            except Exception:
+                pass
+            if getattr(self, "_is_closing", False):
+                return
+
             self.show()
             self.raise_()
             self.activateWindow()
-            QMessageBox.warning(self, "退出失败", "后台服务未能正常停止，请稍后重试。")
+            try:
+                QMessageBox.warning(self, "退出失败", "后台服务未能正常停止，请稍后重试。")
+            except Exception:
+                pass
             return
 
         self._finalize_exit()
@@ -338,8 +374,24 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
 
+        if getattr(self, "_is_closing", False) or getattr(self, "_exit_in_progress", False):
+            event.accept()
+            return
+
+        self._is_closing = True
         event.accept()
         self._exit_application()
+
+    def deleteLater(self) -> None:
+        self._is_closing = True
+        sig = getattr(self, "_exit_connected_signal", None)
+        if sig is not None:
+            try:
+                sig.disconnect(self._on_exit_shutdown_finished)
+            except Exception:
+                pass
+            self._exit_connected_signal = None
+        super().deleteLater()
 
     def _exit_application(self) -> None:
         """向后兼容的退出入口，直接转发至异步退出状态机。"""
@@ -353,6 +405,9 @@ class MainWindow(QMainWindow):
             button.setChecked(is_active)
             if not is_active:
                 button.clearFocus()
+        if hasattr(self, "help_button"):
+            self.help_button.setChecked(False)
+            self.help_button.clearFocus()
 
     def check_startup_state(self) -> None:
         """检测当前连接配置是否有效，有效则自动连接，无效则弹向导。"""
@@ -378,8 +433,12 @@ class MainWindow(QMainWindow):
         self.onboarding_dialog.show()
 
     def _on_onboarding_completed(self) -> None:
-        """向导完成后的回调：清空向导引用并自动发起服务连接。"""
+        """向导完成后的回调：清空向导引用、刷新应用与设置视图并自动发起服务连接。"""
         self.onboarding_dialog = None
+        if hasattr(self, "applications_controller"):
+            self.applications_controller.reload()
+        if hasattr(self, "settings_controller"):
+            self.settings_controller.load()
         self.service_controller.start()
 
     def open_connection_code_dialog(self) -> None:
@@ -436,7 +495,7 @@ class MainWindow(QMainWindow):
             )
             tray_avail = (
                 self.tray_manager.can_hide_window()
-                if hasattr(self, "tray_manager")
+                if getattr(self, "tray_manager", None) is not None
                 else False
             )
             self.help_page.set_summary(
@@ -445,6 +504,9 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentWidget(self.help_page)
             for button in self.primary_navigation_buttons:
                 button.setChecked(False)
+                button.clearFocus()
+            if hasattr(self, "help_button"):
+                self.help_button.setChecked(True)
 
     def _back_from_help(self) -> None:
         """从帮助界面返回之前浏览的页面。"""

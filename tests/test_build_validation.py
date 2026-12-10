@@ -107,6 +107,23 @@ def test_spec_includes_required_qt_hidden_imports_and_manifest():
     assert "MCPAssistant.manifest" in spec_content, "Spec 缺少 manifest 属性"
 
 
+def test_spec_includes_authenticode_and_force_close_hidden_imports():
+    """验证 Spec 文件显式包含了 win32crypt、authenticode 与 force_close 依赖"""
+    spec_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "MCPAssistant.spec",
+    )
+    assert os.path.exists(spec_path), f"Spec 文件不存在: {spec_path}"
+    with open(spec_path, "r", encoding="utf-8") as f:
+        spec_content = f.read()
+
+    required = {"win32crypt", "src.catalog.authenticode", "src.catalog.force_close"}
+    for mod in required:
+        assert (
+            f"'{mod}'" in spec_content or f'"{mod}"' in spec_content
+        ), f"Spec 缺少必需的 hiddenimport: {mod}"
+
+
 def test_manifest_file_exists_and_declares_per_monitor_v2():
     """验证 installer/MCPAssistant.manifest 文件存在并声明了 PerMonitorV2。"""
     manifest_path = os.path.join(

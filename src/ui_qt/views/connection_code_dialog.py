@@ -71,7 +71,7 @@ class ConnectionCodeDialog(QDialog):
 
         self.current_status_label = QLabel(status_text)
         self.current_status_label.setObjectName("subText")
-        self.current_status_label.setStyleSheet("color: #455064; font-size: 12px;")
+        self.current_status_label.setStyleSheet("color: #344054; font-size: 13px;")
         status_card_layout.addWidget(self.current_status_label, 1)
         layout.addWidget(status_card)
 
@@ -88,8 +88,8 @@ class ConnectionCodeDialog(QDialog):
         self.toggle_echo_btn = QPushButton("显示明文")
         self.toggle_echo_btn.setFlat(True)
         self.toggle_echo_btn.setStyleSheet(
-            "QPushButton { border: none; color: #5367E8; font-size: 11px; font-weight: 600; min-height: 20px; } "
-            "QPushButton:hover { color: #4054D9; }"
+            "QPushButton { border: none; background: transparent; color: #5367E8; font-size: 12px; font-weight: 500; min-height: 22px; padding: 0 4px; } "
+            "QPushButton:hover { background: transparent; color: #4054D9; }"
         )
         self.toggle_echo_btn.clicked.connect(self._toggle_echo)
         input_header.addWidget(self.toggle_echo_btn)
@@ -148,7 +148,7 @@ class ConnectionCodeDialog(QDialog):
         self.cancel_button.setEnabled(False)
         self.input_edit.setEnabled(False)
         self.save_button.setText("正在验证...")
-        self.inline_msg.setStyleSheet("color: #5367E8; font-size: 12px;")
+        self.inline_msg.setStyleSheet("color: #5367E8; font-size: 13px;")
         self.inline_msg.setText("正在连接 MCP 服务器进行验证，请稍候...")
         self.inline_msg.show()
 
@@ -157,7 +157,7 @@ class ConnectionCodeDialog(QDialog):
         self.cancel_button.setEnabled(True)
         self.input_edit.setEnabled(True)
         self.save_button.setText("验证并保存")
-        self.inline_msg.setStyleSheet("color: #D9383A; font-size: 12px;")
+        self.inline_msg.setStyleSheet("color: #D9383A; font-size: 13px;")
         self.inline_msg.setText(error)
         self.inline_msg.show()
 
@@ -166,7 +166,7 @@ class ConnectionCodeDialog(QDialog):
         self.cancel_button.setEnabled(True)
         self.input_edit.setEnabled(True)
         self.save_button.setText("验证并保存")
-        self.inline_msg.setStyleSheet("color: #D9383A; font-size: 12px;")
+        self.inline_msg.setStyleSheet("color: #D9383A; font-size: 13px;")
         self.inline_msg.setText(error)
         self.inline_msg.show()
 

@@ -3,21 +3,41 @@ from __future__ import annotations
 import sys
 from typing import Sequence
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QLibraryInfo, QTranslator, Qt
 from PySide6.QtWidgets import QApplication
 
 from src.ui_qt.branding import get_brand_window_icon, set_windows_app_user_model_id
 from src.ui_qt.dpi import enable_per_monitor_v2
+from src.ui_qt.fonts import apply_application_fonts
 from src.ui_qt.theme import apply_theme
 
 
+def _install_qt_chinese_translator(app: QApplication) -> bool:
+    """加载 Qt 内置简体中文翻译，确保 QMessageBox/QFileDialog 标准按钮显示中文。"""
+    if getattr(app, "_qt_zh_translators", None):
+        return True
+    translations_dir = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    loaded: list[QTranslator] = []
+    for name in ("qtbase_zh_CN", "qt_zh_CN"):
+        translator = QTranslator(app)
+        if translator.load(name, translations_dir):
+            app.installTranslator(translator)
+            loaded.append(translator)
+    if loaded:
+        app._qt_zh_translators = loaded  # type: ignore[attr-defined]
+        return True
+    return False
+
+
 def configure_application(app: QApplication) -> None:
-    """配置应用程序的基础名称、组织、默认字体与全局视觉主题。"""
+    """配置应用程序的基础名称、组织、默认字体、中文翻译与全局视觉主题。"""
     app.setApplicationName("MCP助手")
     app.setOrganizationName("MCPAssistant")
     brand_icon = get_brand_window_icon()
     if not brand_icon.isNull():
         app.setWindowIcon(brand_icon)
+    _install_qt_chinese_translator(app)
+    apply_application_fonts(app)
     apply_theme(app)
 
 

@@ -46,6 +46,11 @@ def test_config_manager_io():
         assert "localhost" not in masked or "***" in masked
 
 
+def test_force_close_permission_defaults_off():
+    """验证强制退出授权软件权限默认关闭"""
+    assert AppConfig().allow_force_close_apps is False
+
+
 def test_memory_log_handler():
     """测试内存日志处理器"""
     handler = MemoryLogHandler(max_entries=10)

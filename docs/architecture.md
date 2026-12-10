@@ -106,6 +106,22 @@ flowchart TD
 - 敏感配置（Token、Endpoint 中的身份凭证）通过 Windows DPAPI (`CryptProtectData`) 加密存储在 `%AppData%\XiaozhiMcpApp\secrets.dat`；
 - 日志系统内置脱敏 Filter，使用正则自动屏蔽 Token、Cookie、授权头以及密钥字符串。
 
+### 5. 窗口控制与多应用安全关闭 (`catalog/window_control.py`, `catalog/authenticode.py`, `catalog/force_close.py`)
+- **受信窗口身份解析与二级代码签名比对**:
+  - 启动授权与目录校验严格保持不变；
+  - 针对启动器类应用（如剪映专业版）在关闭窗口时启用原生 Authenticode 代码签名核验：要求同可执行文件名、无符号链接逃逸、WinVerifyTrust 信任链有效、证书 SHA-256 指纹完全相同、CompanyName 规范化一致；
+  - 绝不使用 PowerShell/CMD 外部脚本，全流程内存与 stat 缓存加速。
+- **一键全量关闭 (`关闭全部当前已打开的授权软件`)**:
+  - 一次性枚举桌面顶层窗口快照，排除自身进程、父进程、系统 PID 0/4 及高危维护安装程序；
+  - 仅匹配已启用、有效且非受限的授权应用（覆盖用户手工打开的应用）；
+  - 先向所有匹配窗口发送 `WM_CLOSE`，再由全部应用共享单一 3 秒等待期限，杜绝线性累加延迟；
+  - 零匹配返回 `NO_ACTION`，存在存活或失败项目返回 `PARTIAL_SUCCESS`。
+- **强制退出令牌受控管理 (`ForceCloseGrantStore`)**:
+  - 始终坚持优雅关闭优先；若 3 秒超时后仍有主窗口存活（如网易云音乐拦截），返回 `STILL_RUNNING` 并签发 60 秒有效期单次令牌；
+  - 令牌严格绑定 `app_id`、PID 与进程身份，不可落盘、不可被日志记录；
+  - 独立 MCP 工具 `强制退出指定已授权软件(force_token)` 要求配置中显式开启 `allow_force_close_apps`（默认关闭，提示丢失数据风险）；
+  - 终止前对进程路径执行二次校验防 PID 复用，消费后立即失效，目录磁盘变动全局失效。
+
 ---
 
 ## 四、进程与部署模型

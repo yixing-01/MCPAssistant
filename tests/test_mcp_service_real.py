@@ -111,6 +111,10 @@ def test_mcp_service_stdio_clean_and_protocol_rpc():
         assert "计算器" in tool_names
         assert "运行电脑端软件文件或程序" in tool_names
         assert "关闭电脑端软件文件或程序" in tool_names
+        assert "批量运行电脑端软件文件或程序" in tool_names
+        assert "批量关闭电脑端软件文件或程序" in tool_names
+        assert "关闭全部当前已打开的授权软件" in tool_names
+        assert "强制退出指定已授权软件" in tool_names
         assert "在电脑上打开URL网址" in tool_names
 
     finally:
@@ -234,7 +238,9 @@ def test_pipe_bridge_reconnect_backoff():
     bridge.start()
     try:
         # 等待产生连接失败和至少一次退避状态
-        time.sleep(2.5)
+        start_wait = time.time()
+        while time.time() - start_wait < 5.0 and bridge.reconnect_attempt < 1:
+            time.sleep(0.1)
         # 验证退避尝试次数和重连等待
         assert bridge.reconnect_attempt >= 1
         assert bridge.backoff > bridge.INITIAL_BACKOFF

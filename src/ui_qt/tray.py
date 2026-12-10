@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtGui import QAction, QColor, QIcon, QPixmap
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 
 class QtTrayManager:
@@ -19,6 +19,7 @@ class QtTrayManager:
         self.service_controller = service_controller
         self.available_check = available_check or QSystemTrayIcon.isSystemTrayAvailable
         self.icon: QSystemTrayIcon | None = None
+        self._menu: QMenu | None = None
         from PySide6.QtCore import QObject
         action_parent = window if isinstance(window, QObject) else None
         self.start_action = QAction("启动/重新连接", action_parent)
@@ -26,12 +27,25 @@ class QtTrayManager:
         self.show_action = QAction("显示主窗口", action_parent)
         self.exit_action = QAction("退出程序", action_parent)
 
-        self.start_action.triggered.connect(service_controller.start)
+        self.start_action.triggered.connect(self._start_or_reconnect)
         self.stop_action.triggered.connect(service_controller.stop_async)
         self.show_action.triggered.connect(self.show_window)
         self.exit_action.triggered.connect(self.exit_app)
         if hasattr(service_controller, "busy_changed"):
             service_controller.busy_changed.connect(self._on_busy_changed)
+
+    def _start_or_reconnect(self) -> None:
+        """托盘启动/重新连接动作：服务已在运行或重连中时执行异步重启，未运行时直接启动。"""
+        bridge = getattr(self.service_controller, "bridge", None)
+        is_running = (
+            bridge is not None
+            and callable(getattr(bridge, "is_running", None))
+            and bridge.is_running() is True
+        )
+        if is_running and hasattr(self.service_controller, "restart_async"):
+            self.service_controller.restart_async()
+        else:
+            self.service_controller.start()
 
     def _on_busy_changed(self, is_busy: bool) -> None:
         """根据后台服务的忙碌状态动态禁用/恢复托盘动作，防止重复并发点击。"""
@@ -53,14 +67,14 @@ class QtTrayManager:
             pixmap.fill(QColor("#000000"))
             self.icon = QSystemTrayIcon(QIcon(pixmap), tray_parent)
 
-        menu = QMenu()
-        menu.addAction(self.show_action)
-        menu.addSeparator()
-        menu.addAction(self.start_action)
-        menu.addAction(self.stop_action)
-        menu.addSeparator()
-        menu.addAction(self.exit_action)
-        self.icon.setContextMenu(menu)
+        self._menu = QMenu(tray_parent if isinstance(tray_parent, QWidget) else None)
+        self._menu.addAction(self.show_action)
+        self._menu.addSeparator()
+        self._menu.addAction(self.start_action)
+        self._menu.addAction(self.stop_action)
+        self._menu.addSeparator()
+        self._menu.addAction(self.exit_action)
+        self.icon.setContextMenu(self._menu)
         self.icon.setToolTip("MCP助手")
         self.icon.activated.connect(
             lambda reason: self.show_window()
@@ -79,10 +93,13 @@ class QtTrayManager:
         return self.can_hide_window()
 
     def stop(self) -> None:
-        """隐藏并清理托盘图标。"""
+        """隐藏并清理托盘图标与右键菜单。"""
         if self.icon:
             self.icon.hide()
             self.icon = None
+        if self._menu is not None:
+            self._menu.deleteLater()
+            self._menu = None
 
     def show_window(self) -> None:
         """从托盘恢复并置顶主窗口。"""
@@ -116,9 +133,7 @@ class QtTrayManager:
 
     def _finalize_exit(self) -> None:
         """托盘图标清理与进程彻底退出。"""
-        if self.icon:
-            self.icon.hide()
-            self.icon = None
+        self.stop()
         qapp = QApplication.instance()
         if qapp:
             qapp.quit()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 # 统一设计色彩令牌
@@ -10,7 +11,7 @@ COLORS = {
     "sidebar": "#F0EFE9",
     "surface": "#FFFFFF",
     "text": "#20293A",
-    "muted": "#667085",
+    "muted": "#4B5565",
     "primary": "#5367E8",
     "primary_dark": "#4054D9",
     "success": "#16845B",
@@ -38,6 +39,9 @@ def load_stylesheet() -> str:
 
 
 def apply_theme(app: QApplication) -> None:
-    """为应用程序应用 Fusion 基础样式与定制 QSS。"""
+    """为应用程序应用浅色 Fusion 基础样式与定制 QSS，避免继承系统深色模式底色。"""
     app.setStyle("Fusion")
+    style_hints = app.styleHints()
+    if style_hints is not None and hasattr(style_hints, "setColorScheme"):
+        style_hints.setColorScheme(Qt.ColorScheme.Light)
     app.setStyleSheet(load_stylesheet())

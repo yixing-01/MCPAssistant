@@ -35,23 +35,23 @@ class StepNode(QWidget):
             self.badge.setText("✓")
             self.badge.setStyleSheet(
                 "border-radius: 12px; background: #E7F6EF; color: #16845B; "
-                "font-size: 11px; font-weight: 800; border: 1px solid #BDE5D2;"
+                "font-size: 12px; font-weight: 700; border: 1px solid #BDE5D2;"
             )
-            self.text_label.setStyleSheet("color: #3E765F; font-size: 12px; font-weight: 700;")
+            self.text_label.setStyleSheet("color: #266A4F; font-size: 13px; font-weight: 700;")
         elif state == "active":
             self.badge.setText(str(self.step_number))
             self.badge.setStyleSheet(
                 "border-radius: 12px; background: #5367E8; color: #FFFFFF; "
-                "font-size: 11px; font-weight: 800; border: 2px solid #5367E8;"
+                "font-size: 12px; font-weight: 700; border: 2px solid #5367E8;"
             )
-            self.text_label.setStyleSheet("color: #4054D9; font-size: 12px; font-weight: 700;")
+            self.text_label.setStyleSheet("color: #4054D9; font-size: 13px; font-weight: 700;")
         else:
             self.badge.setText(str(self.step_number))
             self.badge.setStyleSheet(
-                "border-radius: 12px; background: #FFFFFF; color: #8A929F; "
-                "font-size: 11px; font-weight: 700; border: 1px solid #CFD3DA;"
+                "border-radius: 12px; background: #FFFFFF; color: #667085; "
+                "font-size: 12px; font-weight: 700; border: 1px solid #CFD3DA;"
             )
-            self.text_label.setStyleSheet("color: #9AA2AF; font-size: 12px; font-weight: 500;")
+            self.text_label.setStyleSheet("color: #667085; font-size: 13px; font-weight: 500;")
 
 
 class StepProgressWidget(QWidget):

@@ -167,11 +167,11 @@ foreach ($s in $AllowedScripts) {
 Write-Host "`n正在整理发布成品 (从 dist 复制并重命名) ..." -ForegroundColor Cyan
 $DistDir = Join-Path $ResolvedProjectRoot "dist"
 
-$SrcPortable = Join-Path $DistDir "MCP助手-v1.0.0-win-x64-portable.zip"
-$SrcSetup = Join-Path $DistDir "MCP助手-v1.0.0-win-x64-setup.exe"
+$SrcPortable = Join-Path $DistDir "MCP助手-v1.1.0-win-x64-portable.zip"
+$SrcSetup = Join-Path $DistDir "MCP助手-v1.1.0-win-x64-setup.exe"
 
-$DestPortableName = "MCP助手-v1.0.0-绿色免安装版.zip"
-$DestSetupName = "MCP助手-v1.0.0-安装版.exe"
+$DestPortableName = "MCP助手-v1.1.0-绿色免安装版.zip"
+$DestSetupName = "MCP助手-v1.1.0-安装版.exe"
 
 $DestPortable = Join-Path $ResolvedTargetDir $DestPortableName
 $DestSetup = Join-Path $ResolvedTargetDir $DestSetupName
@@ -213,7 +213,7 @@ Write-Host "      $setupHash  $DestSetupName"
 # ========================================================
 Write-Host "`n正在生成 发布说明.md ..." -ForegroundColor Cyan
 $ReleaseNotesTemplate = @'
-# MCP助手 (MCPAssistant) v1.0.0 公开发布说明
+# MCP助手 (MCPAssistant) v1.1.0 公开发布说明
 
 感谢您使用 **MCP助手**（英文技术标识：`MCPAssistant`）！本软件是一款专为 Windows 平台打造的独立 MCP（Model Context Protocol）桌面管理与安全执行代理程序。
 
@@ -225,8 +225,8 @@ $ReleaseNotesTemplate = @'
 
 | 发布文件名 | 类型 | 适用场景与区别 |
 | :--- | :--- | :--- |
-| **`MCP助手-v1.0.0-安装版.exe`** | 一键安装包 | **推荐普通日常使用**。支持“仅当前用户安装”（免提权，默认安装至 `%LocalAppData%\Programs`）与“为所有用户安装”（UAC 提权）双模式；自动创建桌面与开始菜单快捷方式；支持平滑卸载与数据保护。 |
-| **`MCP助手-v1.0.0-绿色免安装版.zip`** | 便携免安装版 | **推荐便携或临时测试使用**。解压后得到单一顶层目录 `MCPAssistant`，内含完整自包含的 Python 运行时及所有依赖库，直接双击 `MCPAssistant.exe` 即可运行，不写入系统注册表。 |
+| **`MCP助手-v1.1.0-安装版.exe`** | 一键安装包 | **推荐普通日常使用**。支持“仅当前用户安装”（免提权，默认安装至 `%LocalAppData%\Programs`）与“为所有用户安装”（UAC 提权）双模式；自动创建桌面与开始菜单快捷方式；支持平滑卸载与数据保护。 |
+| **`MCP助手-v1.1.0-绿色免安装版.zip`** | 便携免安装版 | **推荐便携或临时测试使用**。解压后得到单一顶层目录 `MCPAssistant`，内含完整自包含的 Python 运行时及所有依赖库，直接双击 `MCPAssistant.exe` 即可运行，不写入系统注册表。 |
 
 ---
 
@@ -242,7 +242,7 @@ $ReleaseNotesTemplate = @'
 ## 三、基本运行与配置方法
 
 1. **解压或安装**：
-   - 若使用安装版：双击 `MCP助手-v1.0.0-安装版.exe`，按向导提示点击“下一步”完成安装即可。
+   - 若使用安装版：双击 `MCP助手-v1.1.0-安装版.exe`，按向导提示点击“下一步”完成安装即可。
    - 若使用绿色版：解压 ZIP 包至任意不含特殊符号的目录，双击其中的 `MCPAssistant.exe`。
 2. **首次配置向导**：
    - 首次启动将展示设置向导，请粘贴您的专属安全 MCP 接入地址（形如 `wss://api.xiaozhi.me/mcp/?token=...`），点击【验证并保存】。
@@ -259,14 +259,14 @@ $ReleaseNotesTemplate = @'
 为确保您下载的程序文件完整、未经第三方恶意篡改或损坏，请在运行前核对文件的 SHA-256 哈希值：
 
 ```text
-{PORTABLE_HASH}  MCP助手-v1.0.0-绿色免安装版.zip
-{SETUP_HASH}  MCP助手-v1.0.0-安装版.exe
+{PORTABLE_HASH}  MCP助手-v1.1.0-绿色免安装版.zip
+{SETUP_HASH}  MCP助手-v1.1.0-安装版.exe
 ```
 
 在 Windows PowerShell 中可通过以下命令快速校验：
 ```powershell
-Get-FileHash -Algorithm SHA256 "MCP助手-v1.0.0-绿色免安装版.zip"
-Get-FileHash -Algorithm SHA256 "MCP助手-v1.0.0-安装版.exe"
+Get-FileHash -Algorithm SHA256 "MCP助手-v1.1.0-绿色免安装版.zip"
+Get-FileHash -Algorithm SHA256 "MCP助手-v1.1.0-安装版.exe"
 ```
 
 ---
@@ -288,7 +288,7 @@ Get-FileHash -Algorithm SHA256 "MCP助手-v1.0.0-安装版.exe"
 1. **源码仓库上传规范**:
    - 上传至 GitHub 代码仓库根目录的内容，应为本目录中的 **`源码仓库` 文件夹内的完整内容**（不包含任何构建缓存、临时脚本或测试截图）。
 2. **发布成品 (Release) 规范**:
-   - `MCP助手-v1.0.0-绿色免安装版.zip` 与 `MCP助手-v1.0.0-安装版.exe` 应作为 **GitHub Release 的附件资产 (Release Assets)** 上传提供下载。
+   - `MCP助手-v1.1.0-绿色免安装版.zip` 与 `MCP助手-v1.1.0-安装版.exe` 应作为 **GitHub Release 的附件资产 (Release Assets)** 上传提供下载。
    - **切勿**将体积较大的二进制可执行文件或安装包直接提交进 Git 源码仓库的历史版本中。
 '@
 

@@ -239,3 +239,16 @@
 - **版权方**: Bruno Oliveira and contributors
 - **官方来源**: https://github.com/pytest-dev/pytest-qt
 - **依赖性质**: 仅用于开发阶段本地自动化测试，不随最终产品分发。
+
+---
+
+## 五、内嵌字体资源 (Bundled Font Assets)
+
+### 26. Noto Sans CJK SC (Noto Sans SC)
+- **名称**: `Noto Sans SC`（包含 `Regular` / `Medium` / `Bold` 常用简体中文子集）
+- **用途**: 应用程序图形界面默认中文字体，改善 Windows 分数倍高 DPI 缩放下的清晰度与字重层级表现。
+- **许可证**: `SIL Open Font License 1.1 (OFL-1.1)`
+- **版权方**: Google LLC / Adobe Systems Incorporated and Noto CJK contributors
+- **官方来源**: https://github.com/notofonts/noto-cjk
+- **依赖性质**: 随界面资源目录内嵌分发（`src/ui_qt/resources/fonts/`）
+- **本地许可证文本**: `licenses/noto-sans-sc.txt`

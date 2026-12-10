@@ -97,7 +97,7 @@ class ApplicationsPage(QWidget):
         notice_text_box = QVBoxLayout()
         notice_text_box.setSpacing(2)
         notice_strong = QLabel("只显示能够安全控制的应用")
-        notice_strong.setStyleSheet("font-size: 12px; font-weight: 700; color: #344054; background: transparent; border: none;")
+        notice_strong.setStyleSheet("font-size: 13px; font-weight: 700; color: #20293A; background: transparent; border: none;")
         notice_span = QLabel("危险系统工具会自动隐藏；可以修复的应用会显示在“需要处理”中。")
         notice_span.setObjectName("subText")
         notice_span.setStyleSheet("background: transparent; border: none;")
@@ -113,6 +113,7 @@ class ApplicationsPage(QWidget):
 
         self.search = QLineEdit()
         self.search.setPlaceholderText("搜索应用，例如：微信")
+        self.search.setClearButtonEnabled(True)
         self.search.setMinimumWidth(300)
         tool_bar.addWidget(self.search, 1)
 
@@ -128,7 +129,7 @@ class ApplicationsPage(QWidget):
         self.bucket_buttons: list[QPushButton] = []
         tab_btn_qss = (
             "QPushButton { border: none; border-radius: 8px; padding: 6px 14px; "
-            "background-color: transparent; color: #667085; font-size: 12px; font-weight: 600; min-height: 28px; } "
+            "background-color: transparent; color: #4B5565; font-size: 13px; font-weight: 500; min-height: 28px; } "
             "QPushButton:checked { background-color: #FFFFFF; color: #4054D9; font-weight: 700; } "
             "QPushButton:hover:!checked { color: #20293A; }"
         )
@@ -171,6 +172,15 @@ class ApplicationsPage(QWidget):
         self.list_layout = QVBoxLayout(self.list_host)
         self.list_layout.setContentsMargins(6, 4, 6, 4)
         self.list_layout.setSpacing(0)
+
+        # 空列表与无搜索结果占位提示，避免大卡片呈现死白空白
+        self.empty_state_label = QLabel("")
+        self.empty_state_label.setObjectName("emptyListHint")
+        self.empty_state_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_state_label.setWordWrap(True)
+        self.empty_state_label.hide()
+        self.list_layout.addWidget(self.empty_state_label)
+
         self.list_layout.addStretch(1)
         self.scroll.setWidget(self.list_host)
         list_card_layout.addWidget(self.scroll)
@@ -182,10 +192,37 @@ class ApplicationsPage(QWidget):
         self.add_button.clicked.connect(self._add_manual)
         controller.items_changed.connect(self.set_items)
         controller.counts_changed.connect(self.set_counts)
+        if hasattr(controller, "bucket_changed"):
+            controller.bucket_changed.connect(self._sync_bucket_buttons)
         controller.busy_changed.connect(self._set_busy)
         controller.user_error.connect(lambda text: QMessageBox.warning(self, "需要处理", text))
 
+        self._current_bucket = AppBucket.ALLOWED
         self._select_bucket(AppBucket.ALLOWED)
+
+    def _sync_bucket_buttons(self, bucket: AppBucket) -> None:
+        """同步顶部分段药丸标签的选中高亮，避免控制器自动切分组时与标签不同步。"""
+        self._current_bucket = bucket
+        buckets = [AppBucket.ALLOWED, AppBucket.NOT_ALLOWED, AppBucket.NEEDS_ATTENTION]
+        for index, b in enumerate(buckets):
+            self.bucket_buttons[index].setChecked(b is bucket)
+
+    def _update_empty_state(self, is_empty: bool) -> None:
+        """根据当前筛选与搜索条件展示友好的空状态提示。"""
+        if not is_empty:
+            self.empty_state_label.hide()
+            return
+        query = self.search.text().strip()
+        if query:
+            msg = "没有找到匹配的应用，请尝试其他关键词或清空搜索。"
+        elif self._current_bucket is AppBucket.ALLOWED:
+            msg = "还没有允许小智控制的应用，可在“未允许”中开启开关或点击右上角添加。"
+        elif self._current_bucket is AppBucket.NEEDS_ATTENTION:
+            msg = "太好了，当前没有需要处理的应用。"
+        else:
+            msg = "当前没有未允许的应用。"
+        self.empty_state_label.setText(msg)
+        self.empty_state_label.show()
 
     def _on_search_text_changed(self, text: str) -> None:
         """搜索关键字变更时，清除锚点并将滚动条复位到顶部。"""
@@ -198,9 +235,7 @@ class ApplicationsPage(QWidget):
     def _select_bucket(self, bucket: AppBucket) -> None:
         """选择分组并高亮对应按钮，同时重置滚动条到顶部。"""
         self._pending_scroll_anchor = None
-        buckets = [AppBucket.ALLOWED, AppBucket.NOT_ALLOWED, AppBucket.NEEDS_ATTENTION]
-        for index, b in enumerate(buckets):
-            self.bucket_buttons[index].setChecked(b is bucket)
+        self._sync_bucket_buttons(bucket)
         self.controller.set_bucket(bucket)
         vbar = self.scroll.verticalScrollBar()
         if vbar:
@@ -313,7 +348,8 @@ class ApplicationsPage(QWidget):
             if self.scroll.viewport() is not None:
                 self.scroll.viewport().update()
 
-        # 更新更多按钮状态
+        # 更新更多按钮与空状态提示
+        self._update_empty_state(len(self.rows) == 0)
         self._update_more_button_state()
 
         if anchor is not None:

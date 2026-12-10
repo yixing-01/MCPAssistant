@@ -39,6 +39,24 @@ def read_executable_names(path: str) -> Tuple[str, str]:
     return "", ""
 
 
+def query_version_info(path: str, property_name: str = "CompanyName") -> str:
+    """读取 EXE 文件的指定字符串版本信息（例如 CompanyName, FileDescription 等）。"""
+    if sys.platform != "win32" or not path.lower().endswith(".exe"):
+        return ""
+    try:
+        import win32api
+
+        translations = win32api.GetFileVersionInfo(path, r"\VarFileInfo\Translation")
+        for language, codepage in translations:
+            prefix = f"\\StringFileInfo\\{language:04X}{codepage:04X}"
+            val = win32api.GetFileVersionInfo(path, prefix + f"\\{property_name}") or ""
+            if val:
+                return str(val).strip()
+    except Exception:
+        pass
+    return ""
+
+
 def portable_display_name(path: str) -> str:
     """获取绿色软件的推荐显示名称。"""
     stem = os.path.splitext(os.path.basename(path))[0]

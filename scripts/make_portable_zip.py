@@ -15,7 +15,7 @@ from pathlib import Path
 def make_portable_zip(dist_dir: str | Path) -> Path:
     dist_path = Path(dist_dir).resolve()
     src_dir = dist_path / "MCPAssistant"
-    target_zip = dist_path / "MCP助手-v1.0.0-win-x64-portable.zip"
+    target_zip = dist_path / "MCP助手-v1.1.0-win-x64-portable.zip"
 
     if not src_dir.is_dir():
         raise FileNotFoundError(f"未找到待打包的主程序目录: {src_dir}")

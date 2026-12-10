@@ -269,7 +269,7 @@ Write-Host "==================================================" -ForegroundColor
 Write-Host " 5. 打包免安装绿色版 ZIP (包含单个顶级目录 MCPAssistant)" -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 
-$PortableZip = Join-Path $ProjectRoot "dist\MCP助手-v1.0.0-win-x64-portable.zip"
+$PortableZip = Join-Path $ProjectRoot "dist\MCP助手-v1.1.0-win-x64-portable.zip"
 Write-Host "正在生成绿色版压缩包: $PortableZip ..." -ForegroundColor Cyan
 
 & $VenvPython (Join-Path $ProjectRoot "scripts\make_portable_zip.py")
@@ -287,7 +287,7 @@ Write-Host "==================================================" -ForegroundColor
 Write-Host " 6. 检查 Inno Setup 编译器环境与发布安装包构建" -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 
-$InstallerExe = Join-Path $ProjectRoot "dist\MCP助手-v1.0.0-win-x64-setup.exe"
+$InstallerExe = Join-Path $ProjectRoot "dist\MCP助手-v1.1.0-win-x64-setup.exe"
 $InstallerHash = $null
 
 if ($ResolvedIscc) {
@@ -337,9 +337,9 @@ $DistExeHash = (Get-FileHash -Path $DistApp -Algorithm SHA256).Hash
 $SumsFile = Join-Path $ProjectRoot "dist\SHA256SUMS.txt"
 
 $SumsLines = [System.Collections.Generic.List[string]]::new()
-$SumsLines.Add("$PortableZipHash  MCP助手-v1.0.0-win-x64-portable.zip")
+$SumsLines.Add("$PortableZipHash  MCP助手-v1.1.0-win-x64-portable.zip")
 if ($InstallerHash) {
-    $SumsLines.Add("$InstallerHash  MCP助手-v1.0.0-win-x64-setup.exe")
+    $SumsLines.Add("$InstallerHash  MCP助手-v1.1.0-win-x64-setup.exe")
 }
 $SumsLines.Add("$DistExeHash  MCPAssistant\MCPAssistant.exe")
 

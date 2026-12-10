@@ -177,6 +177,9 @@ ALLOWED_BINARY_PATHS = {
     "src/ui_qt/resources/branding/mcp_brand_master.png",
     "src/ui_qt/resources/branding/mcp_brand_symbol.png",
     "src/ui_qt/resources/branding/xiaozhi_mcp.ico",
+    "src/ui_qt/resources/fonts/NotoSansSC-Regular.otf",
+    "src/ui_qt/resources/fonts/NotoSansSC-Medium.otf",
+    "src/ui_qt/resources/fonts/NotoSansSC-Bold.otf",
 }
 
 
@@ -434,8 +437,8 @@ def check_release_directory_structure(release_dir: Path, min_file_size: int = 5 
     # 必需的顶层产物与文件
     expected_top_items = {
         "源码仓库",
-        "MCP助手-v1.0.0-绿色免安装版.zip",
-        "MCP助手-v1.0.0-安装版.exe",
+        "MCP助手-v1.1.0-绿色免安装版.zip",
+        "MCP助手-v1.1.0-安装版.exe",
         "SHA256SUMS.txt",
         "发布说明.md",
     }
@@ -450,8 +453,8 @@ def check_release_directory_structure(release_dir: Path, min_file_size: int = 5 
         errors.append(f"发布总目录包含未定义的额外项: {x}")
 
     # 1. 检查两个成品不是空文件或异常小文件 (默认 >= 5MB)
-    portable_zip = release_dir / "MCP助手-v1.0.0-绿色免安装版.zip"
-    setup_exe = release_dir / "MCP助手-v1.0.0-安装版.exe"
+    portable_zip = release_dir / "MCP助手-v1.1.0-绿色免安装版.zip"
+    setup_exe = release_dir / "MCP助手-v1.1.0-安装版.exe"
 
     if portable_zip.is_file():
         zsize = portable_zip.stat().st_size
@@ -496,8 +499,8 @@ def check_release_directory_structure(release_dir: Path, min_file_size: int = 5 
                 sum_dict[fn] = h.upper()
 
         for target_file, expected_name in [
-            (portable_zip, "MCP助手-v1.0.0-绿色免安装版.zip"),
-            (setup_exe, "MCP助手-v1.0.0-安装版.exe"),
+            (portable_zip, "MCP助手-v1.1.0-绿色免安装版.zip"),
+            (setup_exe, "MCP助手-v1.1.0-安装版.exe"),
         ]:
             if target_file.is_file():
                 actual_hash = hashlib.sha256(target_file.read_bytes()).hexdigest().upper()

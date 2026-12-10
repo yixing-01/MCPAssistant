@@ -57,12 +57,12 @@ if (-not (Test-Path $LicensesDir)) {
 }
 
 # 3. 检查绿色版 ZIP 及其结构
-$PortableZip = Join-Path $DistDir "MCP助手-v1.0.0-win-x64-portable.zip"
+$PortableZip = Join-Path $DistDir "MCP助手-v1.1.0-win-x64-portable.zip"
 if (-not (Test-Path $PortableZip)) {
-    $Errors.Add("缺失绿色版 ZIP: dist\MCP助手-v1.0.0-win-x64-portable.zip")
+    $Errors.Add("缺失绿色版 ZIP: dist\MCP助手-v1.1.0-win-x64-portable.zip")
 } else {
     $zipSize = (Get-Item $PortableZip).Length
-    Write-Host " [✓] 绿色版 ZIP 已就绪: dist\MCP助手-v1.0.0-win-x64-portable.zip ($zipSize 字节)" -ForegroundColor Green
+    Write-Host " [✓] 绿色版 ZIP 已就绪: dist\MCP助手-v1.1.0-win-x64-portable.zip ($zipSize 字节)" -ForegroundColor Green
 
     # 使用 .NET 验证 ZIP 内部结构顶层是否唯一为 MCPAssistant/
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -91,15 +91,15 @@ if (-not (Test-Path $PortableZip)) {
 }
 
 # 4. 检查一键安装包 Setup.exe
-$SetupExe = Join-Path $DistDir "MCP助手-v1.0.0-win-x64-setup.exe"
+$SetupExe = Join-Path $DistDir "MCP助手-v1.1.0-win-x64-setup.exe"
 if (-not (Test-Path $SetupExe)) {
-    $Errors.Add("缺失一键安装包: dist\MCP助手-v1.0.0-win-x64-setup.exe")
+    $Errors.Add("缺失一键安装包: dist\MCP助手-v1.1.0-win-x64-setup.exe")
 } else {
     $setupSize = (Get-Item $SetupExe).Length
     if ($setupSize -le 1024) {
         $Errors.Add("一键安装包过小或损坏: $SetupExe ($setupSize 字节)")
     } else {
-        Write-Host " [✓] 一键安装包已就绪: dist\MCP助手-v1.0.0-win-x64-setup.exe ($setupSize 字节)" -ForegroundColor Green
+        Write-Host " [✓] 一键安装包已就绪: dist\MCP助手-v1.1.0-win-x64-setup.exe ($setupSize 字节)" -ForegroundColor Green
     }
 }
 
@@ -146,8 +146,8 @@ if ($Errors.Count -gt 0) {
 
 Write-Host "全部本地发布产物核验成功，可直接提供给普通用户使用与测试！" -ForegroundColor Green
 Write-Host "产物清单：" -ForegroundColor Green
-Get-Item (Join-Path $DistDir "MCP助手-v1.0.0-win-x64-portable.zip"),
-         (Join-Path $DistDir "MCP助手-v1.0.0-win-x64-setup.exe"),
+Get-Item (Join-Path $DistDir "MCP助手-v1.1.0-win-x64-portable.zip"),
+         (Join-Path $DistDir "MCP助手-v1.1.0-win-x64-setup.exe"),
          (Join-Path $DistDir "SHA256SUMS.txt") -ErrorAction SilentlyContinue |
     Format-Table Name, Length, LastWriteTime
 

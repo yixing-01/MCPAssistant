@@ -156,6 +156,44 @@ def test_shutdown_failure_restores_window_and_cancels_exit(qtbot):
         assert getattr(win, "_exit_in_progress", False) is False
         mock_warn.assert_called_once()
         assert "未能" in mock_warn.call_args[0][1] or "未能" in mock_warn.call_args[0][2] or "失败" in mock_warn.call_args[0][2]
+        controller.wait_for_shutdown(timeout=1.0)
+        QApplication.processEvents()
+
+
+def test_window_close_does_not_retrigger_exit_or_leak_shutdown_worker(qtbot):
+    """
+    回归测试：防止窗口 closeEvent 再次重复触发退出状态机，或在窗口销毁后遗留后台停机 worker 回调。
+    1. 窗口处于 _is_closing 状态时，调用 request_exit() 或触发 closeEvent 必须幂等并忽略重复停机；
+    2. 控制器在窗口关闭后发射的 shutdown_finished 信号绝不得触发 QMessageBox 或对已释放对象操作。
+    """
+    cfg = MagicMock()
+    cfg.load_config.return_value = AppConfig(minimize_to_tray_on_close=False)
+    cat = MagicMock()
+    cat.apps = {}
+
+    controller = ServiceController(cfg)
+    win = MainWindow(
+        config_manager=cfg,
+        catalog_manager=cat,
+        service_controller=controller,
+        skip_startup=True,
+        enable_tray=False,
+    )
+    qtbot.addWidget(win)
+
+    # 模拟正常关闭窗口
+    win.close()
+    assert getattr(win, "_is_closing", False) is True
+
+    # 再次调用 request_exit 绝不得启动新停机流程
+    with patch.object(controller, "shutdown_async") as mock_shut:
+        win.request_exit()
+        assert mock_shut.call_count == 0
+
+    # 模拟迟到的停机失败回调，断言不会弹窗崩溃
+    with patch.object(QMessageBox, "warning") as mock_warn:
+        win._on_exit_shutdown_finished(False)
+        assert mock_warn.call_count == 0
         QApplication.processEvents()
 
 

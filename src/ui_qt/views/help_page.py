@@ -31,6 +31,8 @@ class HelpPage(QWidget):
 
     def __init__(self, diagnostics_controller, parent=None):
         super().__init__(parent)
+        self.setObjectName("pageRoot")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.diagnostics_controller = diagnostics_controller
 
         main_layout = QVBoxLayout(self)
@@ -38,8 +40,10 @@ class HelpPage(QWidget):
 
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         container = QWidget()
+        container.setObjectName("pageRoot")
+        container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QVBoxLayout(container)
         layout.setContentsMargins(32, 28, 32, 28)
         layout.setSpacing(16)

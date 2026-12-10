@@ -38,10 +38,45 @@ def _normalize_dpr(dpr: float | None = None) -> float:
     return 1.0
 
 
+def _ensure_icon_contrast(img: Image.Image) -> Image.Image:
+    """针对纯白或极浅色单色图标（如部分 UWP/Store 图标），自动叠加柔和深色圆角承托底，防止在浅灰容器上隐形。"""
+    rgba = img.convert("RGBA") if img.mode != "RGBA" else img
+    # 采样统计不透明像素的亮度与饱和度（兼容 Pillow 12+ get_flattened_data，消除弃用警告）
+    pixels = rgba.get_flattened_data() if hasattr(rgba, "get_flattened_data") else rgba.getdata()
+    opaque_count = 0
+    very_bright_low_sat = 0
+    for r, g, b, a in pixels:
+        if a >= 40:
+            opaque_count += 1
+            lum = 0.299 * r + 0.587 * g + 0.114 * b
+            sat = max(r, g, b) - min(r, g, b)
+            if lum >= 220 and sat <= 35:
+                very_bright_low_sat += 1
+
+    # 仅当 85% 以上可见像素均为极浅无彩色（典型纯白单色 UWP 图标）时才叠加深灰蓝承托底
+    if opaque_count == 0 or (very_bright_low_sat / opaque_count) < 0.85:
+        return rgba
+
+    from PIL import ImageDraw
+
+    w, h = rgba.size
+    backdrop = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(backdrop)
+    radius = max(4, int(round(min(w, h) * 0.22)))
+    draw.rounded_rectangle([(0, 0), (w - 1, h - 1)], radius=radius, fill=(71, 84, 103, 255))
+
+    # 将白色图标微缩约 82% 居中贴合在深色圆角徽章内，视觉更协调
+    inner_w = max(8, int(round(w * 0.82)))
+    inner_h = max(8, int(round(h * 0.82)))
+    resized = rgba.resize((inner_w, inner_h), Image.Resampling.LANCZOS)
+    offset = ((w - inner_w) // 2, (h - inner_h) // 2)
+    backdrop.alpha_composite(resized, dest=offset)
+    return backdrop
+
+
 def pillow_to_qpixmap(img: Image.Image) -> QPixmap:
-    """将 Pillow RGBA 图像安全转换为 QPixmap，完整保留 Alpha 透明通道。"""
-    if img.mode != "RGBA":
-        img = img.convert("RGBA")
+    """将 Pillow RGBA 图像安全转换为 QPixmap，完整保留 Alpha 透明通道并保障纯白图标可见度。"""
+    img = _ensure_icon_contrast(img)
     raw_bytes = img.tobytes("raw", "RGBA")
     qimg = QImage(
         raw_bytes,

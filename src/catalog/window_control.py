@@ -11,8 +11,9 @@ import sys
 import time
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Union
 
+from src.catalog.authenticode import AuthenticodeVerifier
 from src.catalog.models import AppEntry, LaunchType
 from src.catalog.shortcut_resolver import ShortcutResolver
 from src.core.logger import app_logger
@@ -38,6 +39,23 @@ class WindowCloseResult:
     remaining_count: int = 0
     failed_post_count: int = 0
     user_message: str = ""
+
+
+@dataclass(frozen=True)
+class AuthorizedWindowMatch:
+    """已打开的已授权应用主窗口匹配项"""
+    app_id: str
+    display_name: str
+    hwnd: int
+    pid: int
+    process_identity: str
+
+
+@dataclass(frozen=True)
+class MultiAppCloseResult:
+    """多应用/全部授权应用关闭结果汇总"""
+    by_app_id: Dict[str, WindowCloseResult]
+    remaining: tuple[AuthorizedWindowMatch, ...]
 
 
 @dataclass
@@ -91,6 +109,12 @@ class NativeWindowApi:
         raise NotImplementedError
 
     def sleep(self, seconds: float) -> None:
+        raise NotImplementedError
+
+    def get_time(self) -> float:
+        return time.monotonic()
+
+    def terminate_process(self, pid: int) -> tuple[bool, int]:
         raise NotImplementedError
 
 
@@ -165,6 +189,12 @@ class WindowsNativeApi(NativeWindowApi):
 
         self.kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
         self.kernel32.CloseHandle.restype = wintypes.BOOL
+
+        self.kernel32.TerminateProcess.argtypes = [
+            wintypes.HANDLE,
+            wintypes.UINT,
+        ]
+        self.kernel32.TerminateProcess.restype = wintypes.BOOL
 
         fn_get_aumid = getattr(self.kernel32, "GetApplicationUserModelId", None)
         if fn_get_aumid:
@@ -326,12 +356,39 @@ class WindowsNativeApi(NativeWindowApi):
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)
 
+    def terminate_process(self, pid: int) -> tuple[bool, int]:
+        if sys.platform != "win32":
+            return False, -1
+        self_pid = os.getpid()
+        parent_pid = os.getppid() if hasattr(os, "getppid") else None
+        if pid <= 4 or pid == self_pid or (parent_pid and pid == parent_pid):
+            return False, 5  # ERROR_ACCESS_DENIED
+
+        # PROCESS_TERMINATE = 0x0001 | PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        h_process = self.kernel32.OpenProcess(0x0001 | 0x1000, False, pid)
+        if not h_process:
+            err = ctypes.get_last_error()
+            return False, err
+        try:
+            ret = bool(self.kernel32.TerminateProcess(h_process, 1))
+            if ret:
+                return True, 0
+            err = ctypes.get_last_error()
+            return False, err
+        finally:
+            self.kernel32.CloseHandle(h_process)
+
 
 class WindowController:
     """应用主窗口定位与受控关闭控制器"""
 
-    def __init__(self, api: Optional[NativeWindowApi] = None):
+    def __init__(
+        self,
+        api: Optional[NativeWindowApi] = None,
+        trust_verifier: Optional[Any] = None,
+    ):
         self.api = api or (WindowsNativeApi() if sys.platform == "win32" else NativeWindowApi())
+        self.trust_verifier = trust_verifier or AuthenticodeVerifier()
 
     @staticmethod
     def _normalize_path(path: str) -> str:
@@ -358,13 +415,24 @@ class WindowController:
             # 若已缓存解析目标且物理文件依然存在
             if app_entry.resolved_target and os.path.exists(app_entry.resolved_target):
                 return LaunchType.SHORTCUT, self._normalize_path(app_entry.resolved_target)
+            if app_entry.resolved_target:
+                return LaunchType.SHORTCUT, self._normalize_path(app_entry.resolved_target)
 
         # Win32 / 便携应用
         real_target = app_entry.resolved_target or app_entry.exe_path or app_entry.launch_target
         return app_entry.launch_type, self._normalize_path(real_target)
 
-    def verify_window_identity(self, hwnd: int, target_type: LaunchType, target_identity: str) -> bool:
-        """安全验证窗口所属应用身份与目标是否完全一致"""
+    def verify_window_identity(
+        self,
+        hwnd: int,
+        app_entry_or_type: Union[AppEntry, LaunchType],
+        target_identity: Optional[str] = None,
+    ) -> bool:
+        """安全验证窗口所属应用身份与目标是否完全一致。
+
+        支持传入完整 AppEntry 实例以启用基于代码签名的二级身份匹配；
+        同时也兼容旧调用签名 (hwnd, target_type, target_identity)。
+        """
         if not self.api.is_window(hwnd):
             return False
 
@@ -372,10 +440,18 @@ class WindowController:
         if not pid:
             return False
 
+        if isinstance(app_entry_or_type, AppEntry):
+            target_type, target_identity = self._get_target_launch_identity(app_entry_or_type)
+        else:
+            target_type = app_entry_or_type
+
+        if not target_identity:
+            return False
+
         if target_type == LaunchType.STORE_AUMID:
             try:
                 proc_aumid = self.api.get_process_aumid(pid, hwnd=hwnd)
-                return bool(proc_aumid and proc_aumid.strip().casefold() == target_identity)
+                return bool(proc_aumid and proc_aumid.strip().casefold() == target_identity.strip().casefold())
             except Exception:
                 return False
 
@@ -385,7 +461,22 @@ class WindowController:
             if not proc_path:
                 return False
             norm_proc = self._normalize_path(proc_path)
-            return norm_proc == target_identity
+            # 1. 精确规范化物理路径优先
+            if norm_proc == target_identity:
+                return True
+
+            # 2. 二级匹配：仅在 target_type == LaunchType.SHORTCUT 且精确路径不一致时启用
+            if target_type == LaunchType.SHORTCUT and self.trust_verifier:
+                target_name = os.path.basename(target_identity).casefold()
+                candidate_name = os.path.basename(norm_proc).casefold()
+                if target_name and target_name == candidate_name:
+                    try:
+                        return bool(self.trust_verifier.is_trusted_secondary(target_identity, norm_proc))
+                    except Exception as e:
+                        app_logger.debug("二级代码签名身份比对异常: %s", type(e).__name__)
+                        return False
+
+            return False
         except Exception:
             return False
 
@@ -413,8 +504,8 @@ class WindowController:
             if self.api.is_window_cloaked(hwnd):
                 continue
 
-            # 3. 严格验证窗口身份
-            if self.verify_window_identity(hwnd, target_type, target_identity):
+            # 3. 严格验证窗口身份（包含二级签名匹配）
+            if self.verify_window_identity(hwnd, app_entry):
                 eligible_hwnds.append(hwnd)
 
         return eligible_hwnds
@@ -452,7 +543,7 @@ class WindowController:
 
         for hwnd in matched_hwnds:
             # 发送前最后确认窗口依然有效且身份未变化
-            if self.verify_window_identity(hwnd, target_type, target_identity):
+            if self.verify_window_identity(hwnd, app_entry):
                 ok, err = self.api.post_close_message(hwnd)
                 if ok:
                     posted_hwnds.add(hwnd)
@@ -488,10 +579,10 @@ class WindowController:
 
         # 3. 有上限的短暂轮询（最多 timeout_sec 秒），检查主窗口是否销毁或变为不可见
         poll_interval = 0.1
-        start_time = time.monotonic()
+        start_time = self.api.get_time()
         remaining_hwnds = set(posted_hwnds)
 
-        while time.monotonic() - start_time < timeout_sec:
+        while self.api.get_time() - start_time < timeout_sec:
             newly_closed: Set[int] = set()
             for hwnd in remaining_hwnds:
                 # 若窗口已销毁、已变为不可见或被 cloaked，视为主窗口已关闭
@@ -541,3 +632,229 @@ class WindowController:
                 failed_post_count=failed_post_count,
                 user_message=f"已发送关闭请求，但仍有 {remaining_count} 个主窗口未关闭{fail_suffix}"
             )
+
+    def discover_open_authorized_windows(
+        self,
+        app_entries: List[AppEntry],
+    ) -> List[AuthorizedWindowMatch]:
+        """枚举当前桌面可见主窗口并筛选出属于已授权应用的窗口快照。
+
+        一次性枚举桌面顶层窗口，排除子窗口、工具窗口、被拥有窗口、Cloaked 窗口；
+        排除 MCPAssistant 自身进程、父进程、系统 PID 0/4、以及高危系统/维护/安装程序；
+        仅与已启用、有效且非受限的 AppEntry 匹配，并按 HWND 去重。
+        """
+        valid_entries = [
+            app for app in app_entries
+            if app.is_enabled and app.is_valid and not app.is_restricted
+        ]
+        if not valid_entries:
+            return []
+
+        self_pid = os.getpid()
+        parent_pid = os.getppid() if hasattr(os, "getppid") else None
+
+        all_hwnds = self.api.enum_top_level_windows()
+        matches: List[AuthorizedWindowMatch] = []
+        seen_hwnds: Set[int] = set()
+
+        for hwnd in all_hwnds:
+            if hwnd in seen_hwnds:
+                continue
+
+            # 1. 基础顶层窗口与可见性检查
+            if not self.api.is_window(hwnd) or not self.api.is_window_visible(hwnd):
+                continue
+
+            # 2. 排除子窗口、工具浮窗、拥有者从属弹窗、Cloaked 窗口
+            if self.api.is_child_window(hwnd):
+                continue
+            if self.api.is_tool_window(hwnd):
+                continue
+            if self.api.has_owner(hwnd):
+                continue
+            if self.api.is_window_cloaked(hwnd):
+                continue
+
+            # 3. 排除自身进程、父进程及系统保留 PID
+            pid = self.api.get_window_pid(hwnd)
+            if not pid or pid <= 4 or pid == self_pid or (parent_pid and pid == parent_pid):
+                continue
+
+            # 4. 检查进程镜像路径，排除高危系统程序、安装器、卸载器、维护工具等
+            proc_path = self.api.get_process_image_path(pid)
+            if proc_path:
+                try:
+                    from src.catalog.scanner import is_main_program_candidate
+                    if not is_main_program_candidate(proc_path):
+                        continue
+                except Exception as e:
+                    app_logger.debug("主程序候选安全检查异常: %s", type(e).__name__)
+                    continue
+
+            # 5. 匹配已授权条目
+            for app in valid_entries:
+                if self.verify_window_identity(hwnd, app):
+                    proc_identity = self._normalize_path(proc_path) if proc_path else ""
+                    matches.append(
+                        AuthorizedWindowMatch(
+                            app_id=app.app_id,
+                            display_name=app.display_name,
+                            hwnd=hwnd,
+                            pid=pid,
+                            process_identity=proc_identity,
+                        )
+                    )
+                    seen_hwnds.add(hwnd)
+                    break
+
+        return matches
+
+    def close_authorized_app_windows(
+        self,
+        app_entries: List[AppEntry],
+        timeout_sec: float = 3.0,
+    ) -> MultiAppCloseResult:
+        """向所有当前打开的授权应用可见主窗口发送正常关闭请求，并使用单一共享期限等待。"""
+        matches = self.discover_open_authorized_windows(app_entries)
+        if not matches:
+            return MultiAppCloseResult(by_app_id={}, remaining=())
+
+        apps_by_id = {app.app_id: app for app in app_entries}
+        matches_by_app: Dict[str, List[AuthorizedWindowMatch]] = {}
+        for m in matches:
+            matches_by_app.setdefault(m.app_id, []).append(m)
+
+        # 1. 发送阶段：对所有匹配主窗口先进行身份复核，并在等待前全部发送 WM_CLOSE
+        posted_hwnds: Set[int] = set()
+        failed_by_app: Dict[str, List[int]] = {app_id: [] for app_id in matches_by_app}
+
+        for app_id, app_matches in matches_by_app.items():
+            app = apps_by_id.get(app_id)
+            for m in app_matches:
+                if app and self.verify_window_identity(m.hwnd, app):
+                    ok, err = self.api.post_close_message(m.hwnd)
+                    if ok:
+                        posted_hwnds.add(m.hwnd)
+                    else:
+                        failed_by_app[app_id].append(err)
+                else:
+                    failed_by_app[app_id].append(5)  # ERROR_ACCESS_DENIED
+
+        # 2. 共享期限等待阶段：所有应用共享同一个 deadline (最多 timeout_sec 秒)
+        poll_interval = 0.1
+        start_time = self.api.get_time()
+        remaining_hwnds = set(posted_hwnds)
+
+        while self.api.get_time() - start_time < timeout_sec:
+            newly_closed: Set[int] = set()
+            for hwnd in remaining_hwnds:
+                if (
+                    not self.api.is_window(hwnd)
+                    or not self.api.is_window_visible(hwnd)
+                    or self.api.is_window_cloaked(hwnd)
+                ):
+                    newly_closed.add(hwnd)
+
+            remaining_hwnds -= newly_closed
+            if not remaining_hwnds:
+                break
+            self.api.sleep(poll_interval)
+
+        # 3. 统计各应用结果并构建脱敏 WindowCloseResult
+        by_app_id: Dict[str, WindowCloseResult] = {}
+        for app_id, app_matches in matches_by_app.items():
+            matched_count = len(app_matches)
+            app_hwnds = {m.hwnd for m in app_matches}
+            app_remaining = app_hwnds & remaining_hwnds
+            app_posted = app_hwnds & posted_hwnds
+            failed_posts = len(failed_by_app.get(app_id, []))
+            closed_count = len(app_posted) - len(app_remaining)
+            remaining_count = len(app_remaining) + failed_posts
+
+            if remaining_count == 0:
+                status = CloseStatus.ALL_CLOSED
+                user_msg = f"已关闭该软件的 {matched_count} 个主窗口"
+            elif closed_count > 0:
+                fail_suffix = f"（含 {failed_posts} 个发送失败）" if failed_posts > 0 else "，可能正在等待用户确认"
+                status = CloseStatus.SOME_REMAINING
+                user_msg = f"已关闭 {closed_count} 个主窗口，但仍有 {remaining_count} 个主窗口未关闭{fail_suffix}"
+            else:
+                fail_suffix = f"（含 {failed_posts} 个发送失败）" if failed_posts > 0 else "，可能正在等待用户确认"
+                status = CloseStatus.ALL_REMAINING
+                user_msg = f"已发送关闭请求，但仍有 {remaining_count} 个主窗口未关闭{fail_suffix}"
+
+            by_app_id[app_id] = WindowCloseResult(
+                status=status,
+                matched_count=matched_count,
+                closed_count=closed_count,
+                remaining_count=remaining_count,
+                failed_post_count=failed_posts,
+                user_message=user_msg,
+            )
+
+        # 4. 收集仍存活的 AuthorizedWindowMatch (窗口仍在 remaining_hwnds 或发送失败的)
+        remaining_matches = [
+            m for m in matches
+            if m.hwnd in remaining_hwnds or m.hwnd not in posted_hwnds
+        ]
+
+        return MultiAppCloseResult(
+            by_app_id=by_app_id,
+            remaining=tuple(remaining_matches),
+        )
+
+    def force_terminate_app_process(
+        self,
+        app_entry: AppEntry,
+        pid: int,
+        expected_identity: str,
+    ) -> tuple[bool, str]:
+        """在严格二次身份复核后强制终止指定授权进程。
+
+        返回值: (是否成功, 脱敏结果分类: SUCCESS | PROCESS_NOT_FOUND | IDENTITY_CHANGED | TERMINATION_FAILED | ACCESS_DENIED)
+        """
+        self_pid = os.getpid()
+        parent_pid = os.getppid() if hasattr(os, "getppid") else None
+        if pid <= 4 or pid == self_pid or (parent_pid and pid == parent_pid):
+            return False, "ACCESS_DENIED"
+
+        # 1. 查询当前 PID 进程镜像
+        current_path = self.api.get_process_image_path(pid)
+        if not current_path:
+            return False, "PROCESS_NOT_FOUND"
+
+        norm_current = self._normalize_path(current_path)
+
+        # 2. 检查与令牌绑定的 expected_identity 是否相符
+        if expected_identity and norm_current != self._normalize_path(expected_identity):
+            return False, "IDENTITY_CHANGED"
+
+        # 3. 严格复核当前进程是否属于该 app_entry
+        target_type, target_identity = self._get_target_launch_identity(app_entry)
+        if target_type == LaunchType.STORE_AUMID:
+            proc_aumid = self.api.get_process_aumid(pid)
+            if not proc_aumid or proc_aumid.strip().casefold() != target_identity.strip().casefold():
+                return False, "IDENTITY_CHANGED"
+        else:
+            if norm_current == target_identity:
+                pass
+            elif target_type == LaunchType.SHORTCUT and self.trust_verifier:
+                target_name = os.path.basename(target_identity).casefold()
+                cand_name = os.path.basename(norm_current).casefold()
+                if not (target_name and target_name == cand_name and self.trust_verifier.is_trusted_secondary(target_identity, norm_current)):
+                    return False, "IDENTITY_CHANGED"
+            else:
+                return False, "IDENTITY_CHANGED"
+
+        # 4. 执行前最终检查（防 PID 复用竞态）
+        final_check = self.api.get_process_image_path(pid)
+        if not final_check or self._normalize_path(final_check) != norm_current:
+            return False, "IDENTITY_CHANGED"
+
+        # 5. 调用系统原生 TerminateProcess
+        ok, err = self.api.terminate_process(pid)
+        if ok:
+            return True, "SUCCESS"
+        if err == 5:
+            return False, "ACCESS_DENIED"
+        return False, "TERMINATION_FAILED"
